@@ -3,14 +3,15 @@ from sqlalchemy.orm import declarative_base
 from sqlalchemy.orm import sessionmaker
 from app.core.config import settings
 
-connect_args = {"check_same_thread": False} if "sqlite" in settings.DATABASE_URL else {}
+db_url = settings.sync_database_url
+connect_args = {"check_same_thread": False} if "sqlite" in db_url else {}
 engine_kwargs = {"pool_pre_ping": True}
-if "sqlite" not in settings.DATABASE_URL:
+if "sqlite" not in db_url:
     engine_kwargs["pool_size"] = 10
     engine_kwargs["max_overflow"] = 20
 
 engine = create_engine(
-    settings.DATABASE_URL,
+    db_url,
     connect_args=connect_args,
     **engine_kwargs
 )

@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     PS02_DATASET_PATH: str = "./data/PS02_Ripple_Effect.xlsx"
 
     @property
+    def sync_database_url(self) -> str:
+        url = self.DATABASE_URL.strip()
+        if url.startswith("postgres://"):
+            url = url.replace("postgres://", "postgresql://", 1)
+        return url
+
+    @property
     def cors_origins_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",")]
 
