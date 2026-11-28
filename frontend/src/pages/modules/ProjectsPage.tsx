@@ -409,7 +409,7 @@ export function ProjectsPage() {
             </label>
             {leaders.length === 0 ? (
               <p className="mt-1 text-xs text-[#6B7280]">
-                No users with role Team Leader found. Promote users in Departments & Teams.
+                No users with role Team Leader found. Promote users in Teams & Users.
               </p>
             ) : (
               <div className="mt-1.5 flex flex-wrap gap-2">

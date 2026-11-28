@@ -16,6 +16,7 @@ import {
   Menu,
   Search,
   ShieldCheck,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -40,8 +41,8 @@ const NAV_BY_ROLE: Record<UserRole, NavItem[]> = {
     { label: 'Work Assignments', to: '/manager/work', icon: <Briefcase className="h-4 w-4" /> },
     { label: 'Decisions & Impact', to: '/manager/decisions', icon: <GitBranch className="h-4 w-4" /> },
     { label: 'Meetings', to: '/manager/meetings', icon: <Calendar className="h-4 w-4" /> },
-    { label: 'Departments & Teams', to: '/manager/organization', icon: <Building2 className="h-4 w-4" /> },
-    { label: 'Users & Roles', to: '/manager/users', icon: <Users className="h-4 w-4" /> },
+    { label: 'Teams', to: '/manager/organization', icon: <Users className="h-4 w-4" /> },
+    { label: 'Users & Roles', to: '/manager/users', icon: <UserCheck className="h-4 w-4" /> },
     { label: 'Reports', to: '/manager/reports', icon: <BarChart3 className="h-4 w-4" /> },
     { label: 'Audit Trail', to: '/manager/audit', icon: <ShieldCheck className="h-4 w-4" /> },
   ],

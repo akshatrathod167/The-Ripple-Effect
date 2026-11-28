@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Building2, Plus, Search, Trash2, UserCheck, UserMinus, UserPlus, Users } from 'lucide-react';
+import { Plus, Search, UserCheck, UserMinus, UserPlus, Users } from 'lucide-react';
 import { departmentsApi, teamsApi, usersApi } from '../../api/services';
 import { getErrorMessage } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import type { DepartmentOut, TeamOut, UserOut, UserRole } from '../../types/api';
-import { formatDate, formatRole } from '../../utils/format';
+import { formatRole } from '../../utils/format';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { AlertBanner, Card, EmptyState, Skeleton } from '../../components/ui/Primitives';
-import { ConfirmDialog, Modal } from '../../components/ui/Modal';
+import { Modal } from '../../components/ui/Modal';
 
 export function OrganizationPage() {
   const { user } = useAuth();
@@ -16,9 +16,7 @@ export function OrganizationPage() {
 
   const location = useLocation();
   const isUsersRoute = location.pathname.includes('/users');
-  const [tab, setTab] = useState<'departments' | 'teams' | 'users'>(
-    isUsersRoute ? 'users' : isManager ? 'departments' : 'teams'
-  );
+  const [tab, setTab] = useState<'teams' | 'users'>(isUsersRoute ? 'users' : 'teams');
   const [departments, setDepartments] = useState<DepartmentOut[]>([]);
   const [teams, setTeams] = useState<TeamOut[]>([]);
   const [users, setUsers] = useState<UserOut[]>([]);
@@ -32,21 +30,13 @@ export function OrganizationPage() {
   const [userEmail, setUserEmail] = useState('');
   const [userPassword, setUserPassword] = useState('');
   const [userRole, setUserRole] = useState<UserRole>('employee');
-  const [userDeptId, setUserDeptId] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [submittingUser, setSubmittingUser] = useState(false);
 
-  // Department modal
-  const [deptModal, setDeptModal] = useState(false);
-  const [deptName, setDeptName] = useState('');
-  const [deptDesc, setDeptDesc] = useState('');
-  const [deleteDept, setDeleteDept] = useState<DepartmentOut | null>(null);
-
   // Team modal
   const [teamModal, setTeamModal] = useState(false);
   const [teamName, setTeamName] = useState('');
-  const [teamDeptId, setTeamDeptId] = useState('');
   const [teamLeaderId, setTeamLeaderId] = useState('');
   const [teamDesc, setTeamDesc] = useState('');
 
@@ -76,7 +66,6 @@ export function OrganizationPage() {
     loadAll();
   }, [isManager]);
 
-  const deptMap = useMemo(() => new Map(departments.map((d) => [d.id, d.name])), [departments]);
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u.full_name])), [users]);
 
   const filteredUsers = useMemo(() => {
@@ -85,12 +74,11 @@ export function OrganizationPage() {
       const matchSearch =
         !q ||
         u.full_name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        (u.department_id ? (deptMap.get(u.department_id) ?? '').toLowerCase().includes(q) : false);
+        u.email.toLowerCase().includes(q);
       const matchRole = roleFilter === 'all' || u.role === roleFilter;
       return matchSearch && matchRole;
     });
-  }, [users, userSearch, roleFilter, deptMap]);
+  }, [users, userSearch, roleFilter]);
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,7 +94,7 @@ export function OrganizationPage() {
         email: userEmail.trim().toLowerCase(),
         password: userPassword,
         role: userRole,
-        department_id: userDeptId ? Number(userDeptId) : null,
+        department_id: departments[0]?.id || null,
         is_active: true,
       });
       setUsers((prev) => [created, ...prev]);
@@ -115,7 +103,6 @@ export function OrganizationPage() {
       setUserEmail('');
       setUserPassword('');
       setUserRole('employee');
-      setUserDeptId('');
       setSuccess(`Employee "${created.full_name}" created successfully as ${formatRole(created.role)}.`);
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to create user'));
@@ -124,41 +111,13 @@ export function OrganizationPage() {
     }
   };
 
-  const handleCreateDept = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const created = await departmentsApi.create({
-        name: deptName.trim(),
-        description: deptDesc.trim() || undefined,
-      });
-      setDepartments((prev) => [...prev, created]);
-      setDeptModal(false);
-      setDeptName('');
-      setDeptDesc('');
-      setSuccess('Department created.');
-    } catch (err) {
-      setError(getErrorMessage(err, 'Failed to create department'));
-    }
-  };
-
-  const handleDeleteDept = async () => {
-    if (!deleteDept) return;
-    try {
-      await departmentsApi.delete(deleteDept.id);
-      setDepartments((prev) => prev.filter((d) => d.id !== deleteDept.id));
-      setDeleteDept(null);
-      setSuccess('Department deleted.');
-    } catch (err) {
-      setError(getErrorMessage(err, 'Failed to delete department'));
-    }
-  };
-
   const handleCreateTeam = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const deptId = departments[0]?.id || 1;
       const created = await teamsApi.create({
         name: teamName.trim(),
-        department_id: Number(teamDeptId),
+        department_id: deptId,
         leader_id: teamLeaderId ? Number(teamLeaderId) : null,
         description: teamDesc.trim() || undefined,
       });
@@ -166,7 +125,8 @@ export function OrganizationPage() {
       setTeamModal(false);
       setTeamName('');
       setTeamDesc('');
-      setSuccess('Team created.');
+      setTeamLeaderId('');
+      setSuccess(`Team "${created.name}" created successfully.`);
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to create team'));
     }
@@ -216,13 +176,13 @@ export function OrganizationPage() {
 
   return (
     <AppLayout
-      title={isManager ? 'Departments, Teams & Users' : 'My Teams'}
+      title={isManager ? 'Teams & Users' : 'My Teams'}
       subtitle={
         isManager
-          ? 'Manage organizational units, team leadership, memberships, and user RBAC roles.'
+          ? 'Manage teams, assign team leadership, organize memberships, and create user accounts with RBAC roles.'
           : 'Teams assigned to your leadership.'
       }
-      breadcrumbs={[{ label: isManager ? 'Organization' : 'My Teams' }]}
+      breadcrumbs={[{ label: isManager ? 'Teams & Users' : 'My Teams' }]}
       actions={
         isManager && (
           <div className="flex items-center gap-2">
@@ -233,7 +193,6 @@ export function OrganizationPage() {
                 setUserEmail('');
                 setUserPassword('');
                 setUserRole('employee');
-                setUserDeptId(departments[0] ? String(departments[0].id) : '');
                 setUserModal(true);
               }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 shadow-sm transition"
@@ -243,20 +202,13 @@ export function OrganizationPage() {
             </button>
             <button
               type="button"
-              onClick={() => setDeptModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] hover:bg-slate-50 transition"
-            >
-              <Plus className="h-4 w-4" />
-              New Department
-            </button>
-            <button
-              type="button"
               onClick={() => {
-                setTeamDeptId(departments[0] ? String(departments[0].id) : '');
+                setTeamName('');
+                setTeamLeaderId('');
+                setTeamDesc('');
                 setTeamModal(true);
               }}
-              disabled={departments.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#172554] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1e3a8a] disabled:opacity-50 transition"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#172554] dark:bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1e3a8a] dark:hover:bg-blue-700 transition"
             >
               <Plus className="h-4 w-4" />
               New Team
@@ -270,9 +222,8 @@ export function OrganizationPage() {
         {success && <AlertBanner type="success" message={success} onClose={() => setSuccess(null)} />}
 
         {isManager && (
-          <div className="flex gap-2 border-b border-[#E5E7EB] pb-3">
+          <div className="flex gap-2 border-b border-[#E5E7EB] dark:border-[#1E293B] pb-3">
             {[
-              { id: 'departments', label: `Departments (${departments.length})`, icon: Building2 },
               { id: 'teams', label: `Teams (${teams.length})`, icon: Users },
               { id: 'users', label: `Users & Roles (${users.length})`, icon: UserCheck },
             ].map((t) => (
@@ -282,8 +233,8 @@ export function OrganizationPage() {
                 onClick={() => setTab(t.id as typeof tab)}
                 className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition ${
                   tab === t.id
-                    ? 'bg-[#172554] text-white'
-                    : 'bg-white text-[#6B7280] border border-[#E5E7EB] hover:text-[#111827]'
+                    ? 'bg-[#172554] dark:bg-blue-600 text-white'
+                    : 'bg-white dark:bg-[#131B2E] text-[#6B7280] dark:text-[#E2E8F0] border border-[#E5E7EB] dark:border-[#1E293B] hover:text-[#111827] dark:hover:text-white'
                 }`}
               >
                 <t.icon className="h-4 w-4" />
@@ -302,42 +253,23 @@ export function OrganizationPage() {
               </Card>
             ))}
           </div>
-        ) : tab === 'departments' && isManager ? (
-          departments.length === 0 ? (
-            <EmptyState
-              icon={<Building2 className="h-6 w-6" />}
-              title="No departments"
-              description="Create your first department before organizing teams."
-            />
-          ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {departments.map((d) => (
-                <Card key={d.id} className="flex flex-col justify-between">
-                  <div>
-                    <span className="text-[11px] font-semibold text-[#6B7280]">DEPT-{d.id}</span>
-                    <h3 className="mt-1 text-base font-bold text-[#111827]">{d.name}</h3>
-                    <p className="mt-1 text-xs text-[#6B7280]">{d.description || 'No description.'}</p>
-                  </div>
-                  <div className="mt-4 flex items-center justify-between border-t border-[#E5E7EB] pt-3 text-xs text-[#6B7280]">
-                    <span>Created {formatDate(d.created_at)}</span>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteDept(d)}
-                      className="rounded-lg p-1.5 text-[#DC2626] hover:bg-red-50"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          )
         ) : tab === 'teams' ? (
           teams.length === 0 ? (
             <EmptyState
               icon={<Users className="h-6 w-6" />}
               title="No teams found"
               description="Teams will appear here once created and assigned."
+              action={
+                isManager && (
+                  <button
+                    type="button"
+                    onClick={() => setTeamModal(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#172554] dark:bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white"
+                  >
+                    <Plus className="h-4 w-4" /> Create First Team
+                  </button>
+                )
+              }
             />
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -346,21 +278,21 @@ export function OrganizationPage() {
                   <div>
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-[#6B7280]">TEAM-{t.id}</span>
-                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-[#374151]">
-                        {deptMap.get(t.department_id) || `Dept #${t.department_id}`}
+                      <span className="rounded-full bg-blue-50 dark:bg-blue-900/30 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+                        Active Team
                       </span>
                     </div>
-                    <h3 className="mt-1.5 text-base font-bold text-[#111827]">{t.name}</h3>
-                    <p className="mt-1 text-xs text-[#6B7280]">{t.description || 'No description.'}</p>
-                    <p className="mt-2 text-xs text-[#374151]">
-                      Leader:{' '}
-                      <strong>
+                    <h3 className="mt-1.5 text-base font-bold text-[#111827] dark:text-white">{t.name}</h3>
+                    <p className="mt-1 text-xs text-[#6B7280]">{t.description || 'No description provided.'}</p>
+                    <div className="mt-3 flex items-center gap-1.5 text-xs text-[#374151]">
+                      <span className="text-[#6B7280]">Leader:</span>
+                      <strong className="text-[#111827] dark:text-white">
                         {t.leader_id ? userMap.get(t.leader_id) || `User #${t.leader_id}` : 'Unassigned'}
                       </strong>
-                    </p>
+                    </div>
                   </div>
                   {isManager && (
-                    <div className="mt-4 border-t border-[#E5E7EB] pt-3 flex justify-end">
+                    <div className="mt-4 border-t border-[#E5E7EB] dark:border-[#1E293B] pt-3 flex justify-end">
                       <button
                         type="button"
                         onClick={() => {
@@ -368,9 +300,8 @@ export function OrganizationPage() {
                           setSelectedUserIds([]);
                           setRemoveUserId('');
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] px-3 py-1.5 text-xs font-semibold text-[#111827] hover:bg-slate-50"
+                        className="rounded-xl border border-[#E5E7EB] dark:border-[#1E293B] bg-white dark:bg-[#0B1120] px-3 py-1.5 text-xs font-semibold text-[#111827] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 transition"
                       >
-                        <UserPlus className="h-3.5 w-3.5 text-[#2563EB]" />
                         Manage Members
                       </button>
                     </div>
@@ -380,30 +311,36 @@ export function OrganizationPage() {
             </div>
           )
         ) : (
-          <div className="space-y-3">
-            {/* Filter and Search Bar */}
-            <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center sm:justify-between">
-              <div className="relative flex-1 max-w-md">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6B7280]" />
-                <input
-                  type="text"
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Search users by name, email, department..."
-                  className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] pl-9 pr-3 text-xs focus:border-[#2563EB] focus:outline-none"
-                />
-              </div>
-              <div className="flex items-center gap-2">
+          /* Users & Roles Tab */
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+              <div className="flex flex-1 items-center gap-3 max-w-lg">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]" />
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search users by name or email..."
+                    className="h-9 w-full rounded-xl border border-[#E5E7EB] dark:border-[#1E293B] bg-white dark:bg-[#0B1120] pl-9 pr-3 text-xs text-[#111827] dark:text-white placeholder-[#6B7280] focus:border-[#2563EB] focus:outline-none"
+                  />
+                </div>
                 <select
                   value={roleFilter}
                   onChange={(e) => setRoleFilter(e.target.value)}
-                  className="h-10 rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-xs font-semibold text-[#111827]"
+                  className="h-9 rounded-xl border border-[#E5E7EB] dark:border-[#1E293B] bg-white dark:bg-[#0B1120] px-3 text-xs font-semibold text-[#111827] dark:text-white focus:border-[#2563EB] focus:outline-none"
                 >
-                  <option value="all">All Roles ({users.length})</option>
-                  <option value="employee">Employees ({users.filter((u) => u.role === 'employee').length})</option>
-                  <option value="team_leader">Team Leaders ({users.filter((u) => u.role === 'team_leader').length})</option>
-                  <option value="manager">Managers ({users.filter((u) => u.role === 'manager').length})</option>
+                  <option value="all">All Roles</option>
+                  <option value="manager">Managers</option>
+                  <option value="team_leader">Team Leaders</option>
+                  <option value="employee">Employees</option>
                 </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-[#6B7280]">
+                  Showing <strong>{filteredUsers.length}</strong> of {users.length} users
+                </span>
                 <button
                   type="button"
                   onClick={() => {
@@ -411,12 +348,11 @@ export function OrganizationPage() {
                     setUserEmail('');
                     setUserPassword('');
                     setUserRole('employee');
-                    setUserDeptId(departments[0] ? String(departments[0].id) : '');
                     setUserModal(true);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 shadow-sm transition"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 shadow-sm transition"
                 >
-                  <UserPlus className="h-4 w-4" />
+                  <UserPlus className="h-3.5 w-3.5" />
                   Add Employee
                 </button>
               </div>
@@ -425,29 +361,28 @@ export function OrganizationPage() {
             <Card padding="p-0" className="overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-[#F7F8FA] text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                  <thead className="bg-[#F7F8FA] dark:bg-[#0B1120] text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
                     <tr>
                       <th className="px-5 py-3">User</th>
                       <th className="px-4 py-3">Email</th>
-                      <th className="px-4 py-3">Department</th>
                       <th className="px-4 py-3">Role</th>
                       <th className="px-4 py-3">Status</th>
                       <th className="px-5 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E5E7EB]">
+                  <tbody className="divide-y divide-[#E5E7EB] dark:divide-[#1E293B]">
                     {filteredUsers.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="px-5 py-8 text-center text-xs text-[#6B7280]">
+                        <td colSpan={5} className="px-5 py-8 text-center text-xs text-[#6B7280]">
                           No users found matching your search.
                         </td>
                       </tr>
                     ) : (
                       filteredUsers.map((u) => (
-                        <tr key={u.id} className="hover:bg-[#F7F8FA]/60">
-                          <td className="px-5 py-3 font-semibold text-[#111827]">
+                        <tr key={u.id} className="hover:bg-[#F7F8FA]/60 dark:hover:bg-[#1E293B]/60 transition">
+                          <td className="px-5 py-3 font-semibold text-[#111827] dark:text-white">
                             <div className="flex items-center gap-2">
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#172554] text-[10px] font-bold text-white shrink-0">
+                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#172554] dark:bg-blue-600 text-[10px] font-bold text-white shrink-0">
                                 {u.full_name ? u.full_name.charAt(0).toUpperCase() : 'U'}
                               </div>
                               <div>
@@ -457,16 +392,11 @@ export function OrganizationPage() {
                             </div>
                           </td>
                           <td className="px-4 py-3 text-xs text-[#6B7280]">{u.email}</td>
-                          <td className="px-4 py-3 text-xs text-[#111827]">
-                            {u.department_id ? deptMap.get(u.department_id) || `Dept #${u.department_id}` : (
-                              <span className="text-[#9CA3AF] italic">Unassigned</span>
-                            )}
-                          </td>
                           <td className="px-4 py-3">
                             <select
                               value={u.role}
                               onChange={(e) => handleRoleChange(u.id, e.target.value as UserRole)}
-                              className="h-8 rounded-lg border border-[#E5E7EB] bg-white px-2 text-xs font-semibold text-[#111827]"
+                              className="h-8 rounded-lg border border-[#E5E7EB] dark:border-[#1E293B] bg-white dark:bg-[#0B1120] px-2 text-xs font-semibold text-[#111827] dark:text-white focus:outline-none"
                             >
                               <option value="employee">Employee</option>
                               <option value="team_leader">Team Leader</option>
@@ -475,20 +405,31 @@ export function OrganizationPage() {
                           </td>
                           <td className="px-4 py-3">
                             <span
-                              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                u.is_active ? 'bg-green-50 text-[#16A34A]' : 'bg-red-50 text-[#DC2626]'
+                              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                u.is_active
+                                  ? 'bg-green-50 dark:bg-green-900/30 text-[#16A34A] dark:text-green-300'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-[#6B7280] dark:text-slate-400'
                               }`}
                             >
-                              {u.is_active ? 'Active' : 'Deactivated'}
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${
+                                  u.is_active ? 'bg-[#16A34A]' : 'bg-slate-400'
+                                }`}
+                              />
+                              {u.is_active ? 'Active' : 'Inactive'}
                             </span>
                           </td>
                           <td className="px-5 py-3 text-right">
                             <button
                               type="button"
                               onClick={() => handleToggleActive(u)}
-                              className="rounded-lg border border-[#E5E7EB] px-2.5 py-1 text-xs font-medium hover:bg-slate-50"
+                              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                                u.is_active
+                                  ? 'border border-[#E5E7EB] dark:border-[#1E293B] text-[#6B7280] hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-[#DC2626]'
+                                  : 'border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 text-[#16A34A] hover:bg-green-100'
+                              }`}
                             >
-                              {u.is_active ? 'Deactivate' : 'Activate'}
+                              {u.is_active ? 'Deactivate' : 'Reactivate'}
                             </button>
                           </td>
                         </tr>
@@ -506,8 +447,8 @@ export function OrganizationPage() {
       <Modal
         open={userModal}
         onClose={() => setUserModal(false)}
-        title="Add New Employee / Team Member"
-        subtitle="Create an employee, team leader, or manager account and assign their role."
+        title="Add New Employee"
+        subtitle="Create a new user account with login credentials and assigned system role."
       >
         <form onSubmit={handleCreateUser} className="space-y-4">
           <div>
@@ -533,14 +474,14 @@ export function OrganizationPage() {
               required
               value={userEmail}
               onChange={(e) => setUserEmail(e.target.value)}
-              placeholder="e.g. rahul@example.com"
+              placeholder="rahul@example.com"
               className="mt-1 h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3.5 text-sm"
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold uppercase text-[#374151]">
-              Initial Password *
+              Temporary Password *
             </label>
             <input
               type="password"
@@ -553,39 +494,19 @@ export function OrganizationPage() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold uppercase text-[#374151]">
-                Assign Role *
-              </label>
-              <select
-                value={userRole}
-                onChange={(e) => setUserRole(e.target.value as UserRole)}
-                className="mt-1 h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-sm font-semibold"
-              >
-                <option value="employee">Employee</option>
-                <option value="team_leader">Team Leader</option>
-                <option value="manager">Manager</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold uppercase text-[#374151]">
-                Department (optional)
-              </label>
-              <select
-                value={userDeptId}
-                onChange={(e) => setUserDeptId(e.target.value)}
-                className="mt-1 h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-sm"
-              >
-                <option value="">Unassigned</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label className="block text-xs font-semibold uppercase text-[#374151]">
+              Assign Role *
+            </label>
+            <select
+              value={userRole}
+              onChange={(e) => setUserRole(e.target.value as UserRole)}
+              className="mt-1 h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-sm font-semibold"
+            >
+              <option value="employee">Employee</option>
+              <option value="team_leader">Team Leader</option>
+              <option value="manager">Manager</option>
+            </select>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
@@ -607,84 +528,61 @@ export function OrganizationPage() {
         </form>
       </Modal>
 
-      {/* Create Department Modal */}
-      <Modal open={deptModal} onClose={() => setDeptModal(false)} title="Create Department">
-        <form onSubmit={handleCreateDept} className="space-y-4">
-          <input
-            type="text"
-            required
-            value={deptName}
-            onChange={(e) => setDeptName(e.target.value)}
-            placeholder="Department name (e.g. Platform Engineering)"
-            className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3.5 text-sm"
-          />
-          <textarea
-            rows={3}
-            value={deptDesc}
-            onChange={(e) => setDeptDesc(e.target.value)}
-            placeholder="Description..."
-            className="w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-3 text-sm"
-          />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setDeptModal(false)} className="rounded-xl border border-[#E5E7EB] px-4 py-2 text-sm">
-              Cancel
-            </button>
-            <button type="submit" className="rounded-xl bg-[#172554] px-4 py-2 text-sm font-semibold text-white">
-              Create
-            </button>
-          </div>
-        </form>
-      </Modal>
-
       {/* Create Team Modal */}
       <Modal open={teamModal} onClose={() => setTeamModal(false)} title="Create Team">
         <form onSubmit={handleCreateTeam} className="space-y-4">
-          <input
-            type="text"
-            required
-            value={teamName}
-            onChange={(e) => setTeamName(e.target.value)}
-            placeholder="Team name (e.g. Core API Squad)"
-            className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3.5 text-sm"
-          />
-          <select
-            required
-            value={teamDeptId}
-            onChange={(e) => setTeamDeptId(e.target.value)}
-            className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-sm"
-          >
-            {departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={teamLeaderId}
-            onChange={(e) => setTeamLeaderId(e.target.value)}
-            className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-sm"
-          >
-            <option value="">Select Team Leader (optional)</option>
-            {users
-              .filter((u) => u.role === 'team_leader')
-              .map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.full_name}
-                </option>
-              ))}
-          </select>
-          <textarea
-            rows={2}
-            value={teamDesc}
-            onChange={(e) => setTeamDesc(e.target.value)}
-            placeholder="Description..."
-            className="w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-3 text-sm"
-          />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setTeamModal(false)} className="rounded-xl border border-[#E5E7EB] px-4 py-2 text-sm">
+          <div>
+            <label className="block text-xs font-semibold uppercase text-[#374151] mb-1">
+              Team Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={teamName}
+              onChange={(e) => setTeamName(e.target.value)}
+              placeholder="e.g. Core Engineering Squad"
+              className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3.5 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold uppercase text-[#374151] mb-1">
+              Team Leader (optional)
+            </label>
+            <select
+              value={teamLeaderId}
+              onChange={(e) => setTeamLeaderId(e.target.value)}
+              className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-sm"
+            >
+              <option value="">Select Team Leader</option>
+              {users
+                .filter((u) => u.role === 'team_leader')
+                .map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.full_name} ({l.email})
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold uppercase text-[#374151] mb-1">
+              Description
+            </label>
+            <textarea
+              rows={2}
+              value={teamDesc}
+              onChange={(e) => setTeamDesc(e.target.value)}
+              placeholder="Team mission or responsibilities..."
+              className="w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-3 text-sm"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setTeamModal(false)} className="rounded-xl border border-[#E5E7EB] px-4 py-2 text-sm font-medium hover:bg-slate-50">
               Cancel
             </button>
-            <button type="submit" className="rounded-xl bg-[#172554] px-4 py-2 text-sm font-semibold text-white">
+            <button type="submit" className="rounded-xl bg-[#172554] dark:bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-[#1e3a8a]">
               Create Team
             </button>
           </div>
@@ -696,7 +594,7 @@ export function OrganizationPage() {
         open={Boolean(memberTeam)}
         onClose={() => setMemberTeam(null)}
         title={`Manage Members — ${memberTeam?.name}`}
-        subtitle="Note: Backend TeamOut does not return existing member lists; add or remove members below."
+        subtitle="Add or remove employees from this team. Team leaders can only assign tasks to team members."
       >
         <div className="space-y-5">
           <div>
@@ -713,13 +611,13 @@ export function OrganizationPage() {
                         active ? prev.filter((x) => x !== u.id) : [...prev, u.id]
                       )
                     }
-                    className={`rounded-lg border px-2.5 py-1 text-xs ${
+                    className={`rounded-lg border px-2.5 py-1 text-xs transition ${
                       active
-                        ? 'border-[#172554] bg-[#172554] text-white'
-                        : 'border-[#E5E7EB] bg-white text-[#6B7280]'
+                        ? 'border-[#172554] dark:border-blue-600 bg-[#172554] dark:bg-blue-600 text-white'
+                        : 'border-[#E5E7EB] dark:border-[#1E293B] bg-white dark:bg-[#0B1120] text-[#6B7280] hover:text-[#111827]'
                     }`}
                   >
-                    {u.full_name} (#{u.id})
+                    {u.full_name} ({formatRole(u.role)})
                   </button>
                 );
               })}
@@ -728,24 +626,24 @@ export function OrganizationPage() {
               type="button"
               disabled={selectedUserIds.length === 0}
               onClick={handleAddMembers}
-              className="mt-3 rounded-xl bg-[#172554] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              className="mt-3 rounded-xl bg-[#172554] dark:bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 hover:bg-[#1e3a8a]"
             >
-              Add Selected Members
+              Add Selected Members ({selectedUserIds.length})
             </button>
           </div>
 
-          <div className="border-t border-[#E5E7EB] pt-4">
+          <div className="border-t border-[#E5E7EB] dark:border-[#1E293B] pt-4">
             <p className="text-xs font-semibold uppercase text-[#374151] mb-2">Remove Member</p>
             <div className="flex gap-2">
               <select
                 value={removeUserId}
                 onChange={(e) => setRemoveUserId(e.target.value)}
-                className="h-9 flex-1 rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-xs"
+                className="h-9 flex-1 rounded-xl border border-[#E5E7EB] dark:border-[#1E293B] bg-[#F7F8FA] dark:bg-[#0B1120] px-3 text-xs"
               >
                 <option value="">Select user to remove...</option>
                 {users.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.full_name} (#{u.id})
+                    {u.full_name} ({u.email})
                   </option>
                 ))}
               </select>
@@ -762,15 +660,6 @@ export function OrganizationPage() {
           </div>
         </div>
       </Modal>
-
-      <ConfirmDialog
-        open={Boolean(deleteDept)}
-        onClose={() => setDeleteDept(null)}
-        onConfirm={handleDeleteDept}
-        title="Delete Department"
-        message={`Delete department "${deleteDept?.name}"?`}
-        confirmLabel="Delete"
-      />
     </AppLayout>
   );
 }
