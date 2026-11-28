@@ -1,0 +1,148 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from typing import List
+from datetime import datetime, timezone
+from app.database import get_db
+from app.dependencies import get_current_user, require_team_leader
+from app.models.task import Task, TaskAssignee, TaskStatus
+from app.models.user import User, UserRole
+from app.schemas.task import (TaskCreate, TaskUpdate, TaskProgressUpdate,
+                               TaskBlockerReport, TaskSubmit, TaskReview, TaskAssigneeAdd, TaskOut)
+from app.services.notification_service import create_notification
+from app.models.notification import NotificationType
+
+router = APIRouter(prefix="/api/tasks", tags=["Tasks"])
+
+@router.post("/", response_model=TaskOut, status_code=201)
+def create_task(body: TaskCreate, db: Session = Depends(get_db), leader: User = Depends(require_team_leader)):
+    task = Task(
+        work_assignment_id=body.work_assignment_id,
+        parent_task_id=body.parent_task_id,
+        title=body.title,
+        description=body.description,
+        deadline=body.deadline,
+        created_by_id=leader.id,
+    )
+    db.add(task)
+    db.flush()
+    for uid in body.assignee_ids:
+        db.add(TaskAssignee(task_id=task.id, user_id=uid))
+        create_notification(db, uid, NotificationType.task_assigned,
+                            "Task Assigned", f"You have been assigned: {task.title}",
+                            {"task_id": task.id})
+    db.commit()
+    db.refresh(task)
+    return task
+
+@router.get("/", response_model=List[TaskOut])
+def list_tasks(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    if user.role == UserRole.manager:
+        return db.query(Task).all()
+    elif user.role == UserRole.team_leader:
+        return db.query(Task).filter(Task.created_by_id == user.id).all()
+    else:
+        assignee_rows = db.query(TaskAssignee).filter(TaskAssignee.user_id == user.id).all()
+        task_ids = [a.task_id for a in assignee_rows]
+        return db.query(Task).filter(Task.id.in_(task_ids)).all()
+
+@router.get("/{task_id}", response_model=TaskOut)
+def get_task(task_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    task = db.query(Task).filter(Task.id == task_id).first()
+    if not task:
+        raise HTTPException(404, "Task not found")
+    if user.role == UserRole.employee:
+        a = db.query(TaskAssignee).filter(TaskAssignee.task_id == task_id, TaskAssignee.user_id == user.id).first()
+        if not a:
+            raise HTTPException(403, "Access denied")
+    return task
+
+@router.patch("/{task_id}", response_model=TaskOut)
+def update_task(task_id: int, body: TaskUpdate, db: Session = Depends(get_db), leader: User = Depends(require_team_leader)):
+    task = db.query(Task).filter(Task.id == task_id).first()
+    if not task:
+        raise HTTPException(404, "Task not found")
+    for k, v in body.model_dump(exclude_none=True).items():
+        setattr(task, k, v)
+    db.commit()
+    db.refresh(task)
+    return task
+
+@router.post("/{task_id}/acknowledge")
+def acknowledge_task(task_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    task = db.query(Task).filter(Task.id == task_id).first()
+    if not task:
+        raise HTTPException(404, "Task not found")
+    a = db.query(TaskAssignee).filter(TaskAssignee.task_id == task_id, TaskAssignee.user_id == user.id).first()
+    if not a and user.role == UserRole.employee:
+        raise HTTPException(403, "Not assigned")
+    task.status = TaskStatus.acknowledged
+    db.commit()
+    return {"message": "Acknowledged"}
+
+@router.patch("/{task_id}/progress")
+def update_progress(task_id: int, body: TaskProgressUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    task = db.query(Task).filter(Task.id == task_id).first()
+    if not task:
+        raise HTTPException(404, "Task not found")
+    a = db.query(TaskAssignee).filter(TaskAssignee.task_id == task_id, TaskAssignee.user_id == user.id).first()
+    if not a and user.role == UserRole.employee:
+        raise HTTPException(403, "Not assigned")
+    task.progress_pct = body.progress_pct
+    task.status = TaskStatus.in_progress
+    db.commit()
+    return {"progress_pct": body.progress_pct}
+
+@router.post("/{task_id}/blocker")
+def report_blocker(task_id: int, body: TaskBlockerReport, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    task = db.query(Task).filter(Task.id == task_id).first()
+    if not task:
+        raise HTTPException(404, "Task not found")
+    task.blocker_note = body.blocker_note
+    task.status = TaskStatus.blocked
+    db.commit()
+    return {"message": "Blocker reported"}
+
+@router.post("/{task_id}/submit")
+def submit_task(task_id: int, body: TaskSubmit, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    task = db.query(Task).filter(Task.id == task_id).first()
+    if not task:
+        raise HTTPException(404, "Task not found")
+    task.submission_note = body.submission_note
+    task.status = TaskStatus.pending_review
+    task.progress_pct = 100
+    # Notify leader
+    if task.created_by_id:
+        create_notification(db, task.created_by_id, NotificationType.deliverable_reviewed,
+                            "Task Submitted", f"Task '{task.title}' was submitted for review",
+                            {"task_id": task.id})
+    db.commit()
+    return {"message": "Submitted for review"}
+
+@router.post("/{task_id}/review")
+def review_task(task_id: int, body: TaskReview, db: Session = Depends(get_db), leader: User = Depends(require_team_leader)):
+    task = db.query(Task).filter(Task.id == task_id).first()
+    if not task:
+        raise HTTPException(404, "Task not found")
+    task.review_note = body.review_note
+    task.status = TaskStatus.completed if body.approved else TaskStatus.corrections_needed
+    # Notify assignees
+    for a in task.assignees:
+        create_notification(db, a.user_id, NotificationType.deliverable_reviewed,
+                            "Task Reviewed", f"Your task was {'approved' if body.approved else 'returned for corrections'}",
+                            {"task_id": task.id})
+    db.commit()
+    return {"message": "Review recorded", "status": task.status.value}
+
+@router.post("/{task_id}/assignees", status_code=201)
+def add_assignees(task_id: int, body: TaskAssigneeAdd, db: Session = Depends(get_db), leader: User = Depends(require_team_leader)):
+    task = db.query(Task).filter(Task.id == task_id).first()
+    if not task:
+        raise HTTPException(404, "Task not found")
+    exists = db.query(TaskAssignee).filter(TaskAssignee.task_id == task_id, TaskAssignee.user_id == body.user_id).first()
+    if not exists:
+        db.add(TaskAssignee(task_id=task_id, user_id=body.user_id, deadline=body.deadline))
+        create_notification(db, body.user_id, NotificationType.task_assigned,
+                            "Task Assigned", f"You have been assigned: {task.title}",
+                            {"task_id": task_id})
+        db.commit()
+    return {"message": "Assignee added"}

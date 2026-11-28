@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+.venv/
+
+# Testing & Cache
+.pytest_cache/
+.coverage
+htmlcov/
+test_results.txt
+*.db
+*.sqlite3
+
+# Environment & Secrets
+.env
+.env.local
+
+# Uploads & Temp
+backend/uploads/*
+!backend/uploads/.gitkeep
+/tmp/
+
+# OS Specific
+.DS_Store
+Thumbs.db
