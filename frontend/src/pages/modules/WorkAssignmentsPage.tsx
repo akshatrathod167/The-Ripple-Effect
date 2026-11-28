@@ -6,6 +6,7 @@ import {
   Edit2,
   HelpCircle,
   Plus,
+  RotateCw,
   Send,
   Trash2,
   Upload,
@@ -59,8 +60,8 @@ export function WorkAssignmentsPage() {
 
   const form = useForm<WorkFormValues>();
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [w, p] = await Promise.all([workApi.list(), projectsApi.list()]);
       setWorks(w);
@@ -68,17 +69,41 @@ export function WorkAssignmentsPage() {
       if (isManager) {
         const u = await usersApi.list();
         setLeaders(u.filter((x) => x.role === 'team_leader' && x.is_active));
+      } else if (user) {
+        setLeaders([user]);
       }
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to load work assignments'));
+      if (!silent) {
+        setError(getErrorMessage(err, 'Failed to load work assignments'));
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadData();
-  }, [isManager]);
+
+    const handleFocus = () => loadData(true);
+    const handleVisibility = () => {
+      if (!document.hidden) loadData(true);
+    };
+    const handleWorkUpdated = () => loadData(true);
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('rippleops:work-updated', handleWorkUpdated);
+
+    // Auto-poll every 10 seconds for real-time synchronization
+    const timer = setInterval(() => loadData(true), 10000);
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('rippleops:work-updated', handleWorkUpdated);
+      clearInterval(timer);
+    };
+  }, [isManager, user]);
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p.title])), [projects]);
   const leaderMap = useMemo(() => new Map(leaders.map((l) => [l.id, l.full_name])), [leaders]);
@@ -133,6 +158,7 @@ export function WorkAssignmentsPage() {
         });
         setWorks((prev) => prev.map((x) => (x.id === editing.id ? updated : x)));
         setSuccess('Work assignment updated.');
+        window.dispatchEvent(new CustomEvent('rippleops:work-updated'));
       } else {
         const created = await workApi.create({
           project_id: Number(values.project_id),
@@ -144,6 +170,7 @@ export function WorkAssignmentsPage() {
         });
         setWorks((prev) => [created, ...prev]);
         setSuccess('Draft work assignment created.');
+        window.dispatchEvent(new CustomEvent('rippleops:work-updated'));
       }
       setModalOpen(false);
     } catch (err) {
@@ -157,6 +184,7 @@ export function WorkAssignmentsPage() {
       const updated = await workApi.publish(id);
       setWorks((prev) => prev.map((w) => (w.id === id ? updated : w)));
       setSuccess('Work assignment published and leader notified.');
+      window.dispatchEvent(new CustomEvent('rippleops:work-updated'));
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to publish work'));
     }
@@ -170,6 +198,7 @@ export function WorkAssignmentsPage() {
       setSuccess(`Work marked as ${status.replace(/_/g, ' ')}.`);
       setReasonModal(null);
       setReasonText('');
+      window.dispatchEvent(new CustomEvent('rippleops:work-updated'));
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to update status'));
     }
@@ -185,6 +214,7 @@ export function WorkAssignmentsPage() {
       );
       setCancelTarget(null);
       setSuccess('Work assignment cancelled.');
+      window.dispatchEvent(new CustomEvent('rippleops:work-updated'));
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to cancel work'));
     } finally {
@@ -220,17 +250,27 @@ export function WorkAssignmentsPage() {
       searchQuery={search}
       onSearchChange={setSearch}
       actions={
-        isManager && (
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={openCreate}
-            disabled={projects.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#172554] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#1e3a8a] disabled:opacity-50"
+            onClick={() => loadData(false)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
           >
-            <Plus className="h-4 w-4" />
-            New Work Assignment
+            <RotateCw className="h-3.5 w-3.5" />
+            Refresh
           </button>
-        )
+          {isManager && (
+            <button
+              type="button"
+              onClick={openCreate}
+              disabled={projects.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#172554] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#1e3a8a] disabled:opacity-50"
+            >
+              <Plus className="h-4 w-4" />
+              New Work Assignment
+            </button>
+          )}
+        </div>
       }
     >
       <div className="space-y-5">

@@ -1,21 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowUpRight,
   Briefcase,
   Calendar,
+  CheckCircle,
   CheckCircle2,
   ClipboardList,
+  HelpCircle,
+  RefreshCw,
   TrendingUp,
+  XCircle,
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { meetingsApi, reportsApi, tasksApi, workApi } from '../../api/services';
 import { getErrorMessage } from '../../api/client';
-import type { MeetingOut, TaskOut, TeamReport, WorkOut } from '../../types/api';
+import type { MeetingOut, TaskOut, TeamReport, WorkOut, WorkStatus } from '../../types/api';
 import { formatDate, formatDateTime, formatStatusLabel } from '../../utils/format';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { AlertBanner, Card, EmptyState, KpiCard, Skeleton } from '../../components/ui/Primitives';
+import { Modal } from '../../components/ui/Modal';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 
 export function LeaderDashboard() {
@@ -24,28 +29,61 @@ export function LeaderDashboard() {
   const [tasks, setTasks] = useState<TaskOut[]>([]);
   const [meetings, setMeetings] = useState<MeetingOut[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  // Quick action modal for clarification or rejection
+  const [reasonModal, setReasonModal] = useState<{ work: WorkOut; status: WorkStatus } | null>(null);
+  const [reasonText, setReasonText] = useState('');
+
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    else setRefreshing(true);
+    try {
+      const [rep, wrk, tsk, mtg] = await Promise.all([
+        reportsApi.myTeam(),
+        workApi.list(),
+        tasksApi.list(),
+        meetingsApi.list(),
+      ]);
+      setReport(rep);
+      setWorks(wrk);
+      setTasks(tsk);
+      setMeetings(mtg);
+      setError(null);
+    } catch (err) {
+      if (!silent) setError(getErrorMessage(err, 'Failed to load team leader workspace'));
+    } finally {
+      if (!silent) setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    Promise.all([reportsApi.myTeam(), workApi.list(), tasksApi.list(), meetingsApi.list()])
-      .then(([rep, wrk, tsk, mtg]) => {
-        if (!active) return;
-        setReport(rep);
-        setWorks(wrk);
-        setTasks(tsk);
-        setMeetings(mtg);
-      })
-      .catch((err) => {
-        if (active) setError(getErrorMessage(err, 'Failed to load team leader workspace'));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
+    loadData(false);
+
+    // Auto-refresh when tab is focused, reopened, or when a work update event occurs
+    const onFocus = () => loadData(true);
+    const onVisibilityChange = () => {
+      if (!document.hidden) loadData(true);
     };
-  }, []);
+    const onWorkUpdated = () => loadData(true);
+
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('rippleops:work-updated', onWorkUpdated);
+
+    // Background polling every 10 seconds for real-time synchronization
+    const interval = window.setInterval(() => loadData(true), 10000);
+
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('rippleops:work-updated', onWorkUpdated);
+      window.clearInterval(interval);
+    };
+  }, [loadData]);
 
   const chartData = useMemo(() => {
     if (!report) return [];
@@ -62,10 +100,25 @@ export function LeaderDashboard() {
     [tasks]
   );
 
-  const incomingWork = useMemo(
-    () => works.filter((w) => w.status === 'published' || w.status === 'accepted'),
+  // Show all active/assigned work packages, not just published/accepted
+  const assignedWork = useMemo(
+    () => works.filter((w) => w.status !== 'cancelled'),
     [works]
   );
+
+  const handleQuickStatusUpdate = async (workId: number, status: WorkStatus, reason?: string) => {
+    setError(null);
+    try {
+      const updated = await workApi.updateStatus(workId, { status, reason });
+      setWorks((prev) => prev.map((w) => (w.id === workId ? updated : w)));
+      setSuccess(`Work assignment #${workId} marked as ${formatStatusLabel(status)}.`);
+      setReasonModal(null);
+      setReasonText('');
+      window.dispatchEvent(new CustomEvent('rippleops:work-updated'));
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to update work status'));
+    }
+  };
 
   return (
     <AppLayout
@@ -73,6 +126,16 @@ export function LeaderDashboard() {
       subtitle="Monitor assigned work packages, decompose deliverables into tasks, and review team progress."
       actions={
         <>
+          <button
+            type="button"
+            onClick={() => loadData(true)}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-semibold text-[#111827] hover:bg-slate-50 disabled:opacity-50"
+            title="Refresh dashboard data"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin text-[#2563EB]' : 'text-[#6B7280]'}`} />
+            Refresh
+          </button>
           <Link
             to="/leader/work"
             className="rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] hover:bg-slate-50"
@@ -90,6 +153,7 @@ export function LeaderDashboard() {
     >
       <div className="space-y-6">
         {error && <AlertBanner type="error" message={error} onClose={() => setError(null)} />}
+        {success && <AlertBanner type="success" message={success} onClose={() => setSuccess(null)} />}
 
         {loading ? (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -104,7 +168,7 @@ export function LeaderDashboard() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <KpiCard
               label="Assigned Work"
-              value={works.length}
+              value={assignedWork.length}
               subtext={`${works.filter((w) => w.status === 'published').length} awaiting response`}
               icon={<Briefcase className="h-5 w-5" />}
               accentColor="bg-[#172554]/10 text-[#172554]"
@@ -166,33 +230,78 @@ export function LeaderDashboard() {
 
             <Card>
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-sm font-semibold text-[#111827]">Assigned Work Packages</h2>
+                <div>
+                  <h2 className="text-sm font-semibold text-[#111827]">Assigned Work Packages</h2>
+                  <p className="text-xs text-[#6B7280]">Work assigned to you by Managers</p>
+                </div>
                 <Link to="/leader/work" className="text-xs font-medium text-[#2563EB] hover:underline">
-                  View all
+                  View all ({assignedWork.length})
                 </Link>
               </div>
-              {incomingWork.length === 0 ? (
+              {assignedWork.length === 0 ? (
                 <EmptyState
                   icon={<Briefcase className="h-5 w-5" />}
-                  title="No active work assignments"
-                  description="Published work assigned to you by a Manager will appear here."
+                  title="No assigned work packages"
+                  description="When a Manager creates, assigns, or publishes work for you, it will appear here immediately."
                 />
               ) : (
                 <div className="space-y-3">
-                  {incomingWork.slice(0, 5).map((w) => (
+                  {assignedWork.slice(0, 6).map((w) => (
                     <div
                       key={w.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] p-3.5"
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#E5E7EB] p-3.5 transition hover:bg-[#F7F8FA]/60"
                     >
-                      <div>
-                        <p className="text-sm font-semibold text-[#111827]">{w.title}</p>
-                        <p className="mt-0.5 text-xs text-[#6B7280]">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold text-[#6B7280]">WRK-{w.id}</span>
+                          <StatusBadge status={w.status} />
+                          {w.priority && <StatusBadge status={w.priority} />}
+                        </div>
+                        <p className="mt-1 font-semibold text-[#111827] truncate">{w.title}</p>
+                        {w.description && <p className="mt-0.5 line-clamp-1 text-xs text-[#6B7280]">{w.description}</p>}
+                        <p className="mt-1 text-xs text-[#6B7280]">
                           Project #{w.project_id} · Due {formatDate(w.deadline)}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
-                        {w.priority && <StatusBadge status={w.priority} />}
-                        <StatusBadge status={w.status} />
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {w.status === 'published' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickStatusUpdate(w.id, 'accepted')}
+                              className="inline-flex items-center gap-1 rounded-xl bg-[#16A34A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700"
+                            >
+                              <CheckCircle className="h-3.5 w-3.5" />
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setReasonModal({ work: w, status: 'clarification_requested' })}
+                              className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                            >
+                              <HelpCircle className="h-3.5 w-3.5" />
+                              Clarify
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setReasonModal({ work: w, status: 'rejected' })}
+                              className="inline-flex items-center gap-1 rounded-xl border border-red-200 px-3 py-1.5 text-xs font-semibold text-[#DC2626] hover:bg-red-50"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {w.status === 'accepted' && (
+                          <Link
+                            to="/leader/tasks"
+                            className="inline-flex items-center gap-1 rounded-xl bg-[#172554] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1e3a8a]"
+                          >
+                            <ClipboardList className="h-3.5 w-3.5" />
+                            Create Tasks
+                          </Link>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -259,6 +368,41 @@ export function LeaderDashboard() {
           </div>
         </div>
       </div>
+
+      {/* Leader Clarify / Reject Modal */}
+      <Modal
+        open={Boolean(reasonModal)}
+        onClose={() => setReasonModal(null)}
+        title={reasonModal?.status === 'rejected' ? 'Reject Work Assignment' : 'Request Clarification'}
+      >
+        <div className="space-y-4">
+          <textarea
+            rows={3}
+            value={reasonText}
+            onChange={(e) => setReasonText(e.target.value)}
+            placeholder="Provide details or questions for the Manager..."
+            className="w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] p-3 text-sm"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setReasonModal(null)}
+              className="rounded-xl border border-[#E5E7EB] px-4 py-2 text-sm font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                reasonModal && handleQuickStatusUpdate(reasonModal.work.id, reasonModal.status, reasonText)
+              }
+              className="rounded-xl bg-[#172554] px-4 py-2 text-sm font-semibold text-white"
+            >
+              Submit
+            </button>
+          </div>
+        </div>
+      </Modal>
     </AppLayout>
   );
 }

@@ -17,6 +17,14 @@ router = APIRouter(prefix="/api/work", tags=["Work Assignments"])
 
 @router.post("/", response_model=WorkOut, status_code=201)
 def create_work(body: WorkCreate, db: Session = Depends(get_db), manager: User = Depends(require_manager)):
+    if body.assigned_to_leader_id:
+        leader = db.query(User).filter(
+            User.id == body.assigned_to_leader_id,
+            User.role == UserRole.team_leader,
+            User.is_active == True
+        ).first()
+        if not leader:
+            raise HTTPException(400, "Assigned user must be an active Team Leader")
     work = WorkAssignment(**body.model_dump(), assigned_by_id=manager.id, status=WorkStatus.draft)
     db.add(work)
     db.flush()
@@ -37,6 +45,7 @@ def publish_work(work_id: int, db: Session = Depends(get_db), manager: User = De
         create_notification(db, work.assigned_to_leader_id, NotificationType.work_assigned,
                             "New Work Assignment", f"You have been assigned work: {work.title}",
                             {"work_id": work.id})
+    log_action(db, actor_id=manager.id, action="publish_work", entity_type="WorkAssignment", entity_id=work.id)
     db.commit()
     db.refresh(work)
     return work
@@ -54,7 +63,25 @@ def get_work(work_id: int, db: Session = Depends(get_db), user: User = Depends(g
     work = db.query(WorkAssignment).filter(WorkAssignment.id == work_id).first()
     if not work:
         raise HTTPException(404, "Work not found")
-    return work
+    if user.role == UserRole.manager:
+        return work
+    elif user.role == UserRole.team_leader:
+        if work.assigned_to_leader_id != user.id:
+            raise HTTPException(403, "Not authorized for this work")
+        return work
+    elif user.role == UserRole.employee:
+        from app.models.task import Task, TaskAssignee
+        task_ids = [t.id for t in work.tasks]
+        if not task_ids:
+            raise HTTPException(403, "Not authorized for this work")
+        is_assigned = db.query(TaskAssignee).filter(
+            TaskAssignee.task_id.in_(task_ids),
+            TaskAssignee.user_id == user.id
+        ).first()
+        if not is_assigned:
+            raise HTTPException(403, "Not authorized for this work")
+        return work
+    raise HTTPException(403, "Not authorized")
 
 @router.patch("/{work_id}", response_model=WorkOut)
 def update_work(work_id: int, body: WorkUpdate, db: Session = Depends(get_db), manager: User = Depends(require_manager)):
@@ -62,14 +89,59 @@ def update_work(work_id: int, body: WorkUpdate, db: Session = Depends(get_db), m
     if not work:
         raise HTTPException(404, "Work not found")
     old_deadline = work.deadline
-    for k, v in body.model_dump(exclude_none=True).items():
+    old_leader_id = work.assigned_to_leader_id
+    update_data = body.model_dump(exclude_unset=True)
+
+    if "assigned_to_leader_id" in update_data and update_data["assigned_to_leader_id"] is not None:
+        leader = db.query(User).filter(
+            User.id == update_data["assigned_to_leader_id"],
+            User.role == UserRole.team_leader,
+            User.is_active == True
+        ).first()
+        if not leader:
+            raise HTTPException(400, "Assigned user must be an active Team Leader")
+
+    for k, v in update_data.items():
         setattr(work, k, v)
     db.flush()
+
+    new_leader_id = work.assigned_to_leader_id
+    leader_changed = "assigned_to_leader_id" in update_data and new_leader_id != old_leader_id
+
+    # Notify on reassignment or initial assignment to a leader
+    if leader_changed and new_leader_id:
+        create_notification(
+            db,
+            new_leader_id,
+            NotificationType.work_assigned,
+            "Work Assigned",
+            f"You have been assigned work: '{work.title}'",
+            {"work_id": work.id}
+        )
+        log_action(
+            db,
+            actor_id=manager.id,
+            action="reassign_work",
+            entity_type="WorkAssignment",
+            entity_id=work.id,
+            changes={"old_leader_id": old_leader_id, "new_leader_id": new_leader_id}
+        )
+
     # Notify on deadline change
     if body.deadline and body.deadline != old_deadline and work.assigned_to_leader_id:
         create_notification(db, work.assigned_to_leader_id, NotificationType.deadline_changed,
                             "Deadline Changed", f"Deadline for '{work.title}' changed to {body.deadline}",
                             {"work_id": work.id, "new_deadline": str(body.deadline)})
+
+    log_action(
+        db,
+        actor_id=manager.id,
+        action="update_work",
+        entity_type="WorkAssignment",
+        entity_id=work.id,
+        changes={k: str(v) if isinstance(v, date) else v for k, v in update_data.items()}
+    )
+
     db.commit()
     db.refresh(work)
     return work
@@ -111,6 +183,13 @@ def upload_document(work_id: int, file: UploadFile = File(...),
     work = db.query(WorkAssignment).filter(WorkAssignment.id == work_id).first()
     if not work:
         raise HTTPException(404, "Work not found")
+    if user.role == UserRole.team_leader and work.assigned_to_leader_id != user.id:
+        raise HTTPException(403, "Not authorized for this work")
+    elif user.role == UserRole.employee:
+        from app.models.task import Task, TaskAssignee
+        task_ids = [t.id for t in work.tasks]
+        if not task_ids or not db.query(TaskAssignee).filter(TaskAssignee.task_id.in_(task_ids), TaskAssignee.user_id == user.id).first():
+            raise HTTPException(403, "Not authorized for this work")
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
     ext = os.path.splitext(file.filename)[1]
     fname = f"{uuid.uuid4()}{ext}"
