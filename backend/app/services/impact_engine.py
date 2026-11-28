@@ -53,7 +53,7 @@ def _build_graph_from_dataset(dataset_path: str) -> Tuple[nx.DiGraph, Dict, List
         headers = [str(h).strip().lower() if h else "" for h in rows[0]]
 
         # Identify source and target columns dynamically
-        source_col = next((i for i, h in enumerate(headers) if "source" in h or "from" in h or "predecessor" in h), None)
+        source_col = next((i for i, h in enumerate(headers) if "source" in h or "from" in h or "predecessor" in h or "prereq" in h), None)
         target_col = next((i for i, h in enumerate(headers) if "target" in h or "to" in h or "successor" in h or "dependent" in h), None)
         conf_col = next((i for i, h in enumerate(headers) if "confidential" in h or "restricted" in h), None)
         weight_col = next((i for i, h in enumerate(headers) if "weight" in h or "strength" in h or "impact" in h), None)
@@ -93,8 +93,8 @@ def analyze_impact(
     """
     if use_dataset and os.path.exists(settings.PS02_DATASET_PATH):
         G, confidentiality, _ = _build_graph_from_dataset(settings.PS02_DATASET_PATH)
-        # merge db deps too
-        G_db, conf_db = _build_graph_from_db(db, dep_type=DependencyType.dataset)
+        # merge all db deps too
+        G_db, conf_db = _build_graph_from_db(db)
         G = nx.compose(G, G_db)
         confidentiality.update(conf_db)
     else:
@@ -106,6 +106,21 @@ def analyze_impact(
         # Remove cycles by detecting strongly-connected components
         # We use a condensation approach: traverse but break on revisit
         pass
+
+    # Load metadata for node attribution
+    work_meta = {}
+    emp_meta = {}
+    json_path = os.path.join(os.path.dirname(__file__), "../../../data/PS02_Ripple_Effect.json")
+    if not os.path.exists(json_path):
+        json_path = "./data/PS02_Ripple_Effect.json"
+    if os.path.exists(json_path):
+        try:
+            with open(json_path, "r") as f:
+                d = json.load(f)
+                work_meta = {w["work_id"]: w for w in d.get("Work_Items", [])}
+                emp_meta = {e["employee_id"]: e for e in d.get("Employees", [])}
+        except Exception:
+            pass
 
     impacts: List[ImpactNodeResult] = []
     visited: Set[str] = set()
@@ -135,14 +150,22 @@ def analyze_impact(
             visited.add(neighbor)
             conf = confidentiality.get((current, neighbor), "no")
             is_conf = conf.lower() in ("yes", "true", "1", "confidential")
+
+            w_info = work_meta.get(neighbor)
+            emp_code = w_info.get("owner_id") if w_info else None
+            e_info = emp_meta.get(emp_code) if emp_code else None
+            mgr_code = e_info.get("manager_id") if e_info else None
+            if w_info and w_info.get("visibility", "").lower() == "confidential":
+                is_conf = True
+
             new_path = path + [neighbor]
             level = "direct" if depth == 0 else "indirect"
             impacts.append(ImpactNodeResult(
                 node=neighbor,
                 impact_level=level,
                 path=new_path,
-                responsible_employee=None,
-                responsible_leader=None,
+                responsible_employee=emp_code,
+                responsible_leader=mgr_code,
                 is_confidential=is_conf,
             ))
             if not is_conf:
