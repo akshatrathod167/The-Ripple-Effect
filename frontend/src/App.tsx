@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { getRoleHomePath } from './utils/format';
 import { ProtectedRoute } from './components/layout/ProtectedRoute';
 
@@ -30,8 +31,9 @@ function RootRedirect() {
 
 export function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
+    <ThemeProvider>
+      <AuthProvider>
+        <BrowserRouter>
         <Routes>
           <Route path="/" element={<RootRedirect />} />
           <Route path="/login" element={<LoginPage />} />
@@ -90,6 +92,14 @@ export function App() {
           />
           <Route
             path="/manager/organization"
+            element={
+              <ProtectedRoute allowedRoles={['manager']}>
+                <OrganizationPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/manager/users"
             element={
               <ProtectedRoute allowedRoles={['manager']}>
                 <OrganizationPage />
@@ -209,6 +219,7 @@ export function App() {
         </Routes>
       </BrowserRouter>
     </AuthProvider>
+    </ThemeProvider>
   );
 }
 

@@ -35,6 +35,7 @@ import type {
   TeamReport,
   TeamUpdate,
   TokenResponse,
+  UserAdminCreate,
   UserOut,
   UserRole,
   UserUpdate,
@@ -66,6 +67,8 @@ export const usersApi = {
     apiClient.patch<UserOut>(`/api/users/${id}/role`, { role }).then((r) => r.data),
   setActive: (id: number, is_active: boolean) =>
     apiClient.patch<UserOut>(`/api/users/${id}/activate`, { is_active }).then((r) => r.data),
+  create: (data: UserAdminCreate) =>
+    apiClient.post<UserOut>('/api/users/', data).then((r) => r.data),
 };
 
 export const departmentsApi = {

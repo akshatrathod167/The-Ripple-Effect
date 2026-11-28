@@ -98,6 +98,15 @@ export interface UserUpdate {
   department_id?: number | null;
 }
 
+export interface UserAdminCreate {
+  email: string;
+  full_name: string;
+  password: string;
+  role: UserRole;
+  department_id?: number | null;
+  is_active?: boolean;
+}
+
 // Departments
 export interface DepartmentCreate {
   name: string;

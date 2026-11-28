@@ -24,6 +24,7 @@ import type { UserRole } from '../../types/api';
 import { formatRole, getInitials } from '../../utils/format';
 import { RippleLogo } from '../ui/RippleLogo';
 import { NotificationBell } from './NotificationBell';
+import { ThemeToggle } from '../ui/ThemeToggle';
 
 interface NavItem {
   label: string;
@@ -40,6 +41,7 @@ const NAV_BY_ROLE: Record<UserRole, NavItem[]> = {
     { label: 'Decisions & Impact', to: '/manager/decisions', icon: <GitBranch className="h-4 w-4" /> },
     { label: 'Meetings', to: '/manager/meetings', icon: <Calendar className="h-4 w-4" /> },
     { label: 'Departments & Teams', to: '/manager/organization', icon: <Building2 className="h-4 w-4" /> },
+    { label: 'Users & Roles', to: '/manager/users', icon: <Users className="h-4 w-4" /> },
     { label: 'Reports', to: '/manager/reports', icon: <BarChart3 className="h-4 w-4" /> },
     { label: 'Audit Trail', to: '/manager/audit', icon: <ShieldCheck className="h-4 w-4" /> },
   ],
@@ -268,6 +270,8 @@ export function AppLayout({
                 className="h-9 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] pl-9 pr-3 text-xs text-[#111827] placeholder-[#6B7280] transition focus:border-[#2563EB] focus:bg-white focus:outline-none"
               />
             </div>
+
+            <ThemeToggle />
 
             <NotificationBell />
 

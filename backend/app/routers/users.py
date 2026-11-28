@@ -3,11 +3,34 @@ from sqlalchemy.orm import Session
 from typing import List
 from app.database import get_db
 from app.dependencies import get_current_user, require_manager
+from app.core.security import hash_password
 from app.models.user import User, UserRole
-from app.schemas.user import UserOut, UserUpdate, UserRoleUpdate, UserActivate
+from app.schemas.user import UserOut, UserUpdate, UserRoleUpdate, UserActivate, UserAdminCreate
 from app.services.audit_service import log_action
 
 router = APIRouter(prefix="/api/users", tags=["Users"])
+
+@router.post("/", response_model=UserOut, status_code=201)
+def create_user(body: UserAdminCreate, db: Session = Depends(get_db), manager: User = Depends(require_manager)):
+    existing = db.query(User).filter(User.email == body.email.lower()).first()
+    if existing:
+        raise HTTPException(400, "User with this email already exists")
+    new_user = User(
+        email=body.email.lower(),
+        full_name=body.full_name.strip(),
+        hashed_password=hash_password(body.password),
+        role=body.role,
+        department_id=body.department_id,
+        is_active=body.is_active,
+        is_verified=True,
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    log_action(db, actor_id=manager.id, action="create_user", entity_type="User", entity_id=new_user.id,
+               changes={"email": new_user.email, "role": new_user.role.value, "department_id": new_user.department_id})
+    db.commit()
+    return new_user
 
 @router.get("/me", response_model=UserOut)
 def get_me(current_user: User = Depends(get_current_user)):

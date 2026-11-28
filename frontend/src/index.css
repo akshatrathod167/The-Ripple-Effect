@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-navy-950: #172554;
   --color-blue-600: #2563EB;
@@ -17,9 +19,113 @@
     font-family: var(--font-sans);
     background-color: #F7F8FA;
     color: #111827;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 
-  /* Subtle custom scrollbar */
+  html.dark {
+    background-color: #0B0F19;
+    color: #F8FAFC;
+    color-scheme: dark;
+  }
+
+  /* Global dark theme overrides */
+  .dark {
+    --color-canvas: #0B0F19;
+    --color-card: #131B2E;
+    --color-ink: #F8FAFC;
+    --color-muted: #94A3B8;
+    --color-line: #1E293B;
+  }
+
+  .dark body {
+    background-color: #0B0F19;
+    color: #F8FAFC;
+  }
+
+  /* Structural surfaces */
+  .dark .bg-white {
+    background-color: #131B2E !important;
+  }
+
+  .dark .bg-\[\#F7F8FA\] {
+    background-color: #0B0F19 !important;
+  }
+
+  .dark .text-\[\#111827\] {
+    color: #F8FAFC !important;
+  }
+
+  .dark .text-\[\#374151\] {
+    color: #CBD5E1 !important;
+  }
+
+  .dark .text-\[\#6B7280\] {
+    color: #94A3B8 !important;
+  }
+
+  .dark .border-\[\#E5E7EB\] {
+    border-color: #1E293B !important;
+  }
+
+  /* Forms & Inputs */
+  .dark input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .dark select,
+  .dark textarea {
+    background-color: #0B1120 !important;
+    border-color: #1E293B !important;
+    color: #F8FAFC !important;
+  }
+
+  .dark input::placeholder,
+  .dark textarea::placeholder {
+    color: #64748B !important;
+  }
+
+  /* Tables */
+  .dark table thead {
+    background-color: #0B1120 !important;
+  }
+
+  .dark table thead th {
+    background-color: #0B1120 !important;
+    color: #94A3B8 !important;
+  }
+
+  .dark table tbody tr:hover {
+    background-color: #1E293B !important;
+  }
+
+  /* Dividers and borders */
+  .dark .divide-\[\#E5E7EB\] > :not([hidden]) ~ :not([hidden]) {
+    border-color: #1E293B !important;
+  }
+
+  .dark .divide-\[\#F1F5F9\] > :not([hidden]) ~ :not([hidden]) {
+    border-color: #1E293B !important;
+  }
+
+  /* Slate utility overrides for dark mode */
+  .dark .bg-slate-50 {
+    background-color: #0B1120 !important;
+  }
+
+  .dark .hover\:bg-slate-50:hover {
+    background-color: #1E293B !important;
+  }
+
+  .dark .bg-slate-100 {
+    background-color: #1E293B !important;
+  }
+
+  .dark .text-slate-600 {
+    color: #94A3B8 !important;
+  }
+
+  .dark .text-slate-700 {
+    color: #E2E8F0 !important;
+  }
+
+  /* Scrollbars */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -33,5 +139,12 @@
   }
   ::-webkit-scrollbar-thumb:hover {
     background: #9CA3AF;
+  }
+
+  .dark ::-webkit-scrollbar-thumb {
+    background: #334155;
+  }
+  .dark ::-webkit-scrollbar-thumb:hover {
+    background: #475569;
   }
 }

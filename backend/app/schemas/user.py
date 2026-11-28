@@ -8,6 +8,14 @@ class UserCreate(BaseModel):
     full_name: str
     password: str
 
+class UserAdminCreate(BaseModel):
+    email: EmailStr
+    full_name: str
+    password: str
+    role: UserRole = UserRole.employee
+    department_id: Optional[int] = None
+    is_active: bool = True
+
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     department_id: Optional[int] = None
