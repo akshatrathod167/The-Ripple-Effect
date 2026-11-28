@@ -24,7 +24,7 @@
 
   html.dark {
     background-color: #0B0F19;
-    color: #F8FAFC;
+    color: #FFFFFF;
     color-scheme: dark;
   }
 
@@ -32,17 +32,23 @@
   .dark {
     --color-canvas: #0B0F19;
     --color-card: #131B2E;
-    --color-ink: #F8FAFC;
-    --color-muted: #94A3B8;
+    --color-ink: #FFFFFF;
+    --color-muted: #F1F5F9;
     --color-line: #1E293B;
   }
 
   .dark body {
     background-color: #0B0F19;
-    color: #F8FAFC;
+    color: #FFFFFF;
   }
 
-  /* Structural surfaces */
+  /* Structural surfaces & Headers */
+  .dark header,
+  .dark [role="banner"],
+  .dark .bg-white\/95,
+  .dark .bg-white\/90,
+  .dark .bg-white\/80,
+  .dark .bg-white\/70,
   .dark .bg-white {
     background-color: #131B2E !important;
   }
@@ -51,19 +57,74 @@
     background-color: #0B0F19 !important;
   }
 
+  /* Bright, high-contrast white font colors in dark mode */
+  .dark h1,
+  .dark h2,
+  .dark h3,
+  .dark h4,
+  .dark h5,
+  .dark h6 {
+    color: #FFFFFF !important;
+  }
+
   .dark .text-\[\#111827\] {
-    color: #F8FAFC !important;
+    color: #FFFFFF !important;
   }
 
   .dark .text-\[\#374151\] {
-    color: #CBD5E1 !important;
+    color: #FFFFFF !important;
   }
 
   .dark .text-\[\#6B7280\] {
-    color: #94A3B8 !important;
+    color: #F1F5F9 !important;
   }
 
-  .dark .border-\[\#E5E7EB\] {
+  .dark .text-\[\#9CA3AF\] {
+    color: #E2E8F0 !important;
+  }
+
+  .dark .text-slate-700 {
+    color: #FFFFFF !important;
+  }
+
+  .dark .text-slate-600 {
+    color: #F8FAFC !important;
+  }
+
+  .dark .text-slate-500 {
+    color: #F1F5F9 !important;
+  }
+
+  .dark .text-slate-400 {
+    color: #E2E8F0 !important;
+  }
+
+  .dark .text-gray-700 {
+    color: #FFFFFF !important;
+  }
+
+  .dark .text-gray-600 {
+    color: #F8FAFC !important;
+  }
+
+  .dark .text-gray-500 {
+    color: #F1F5F9 !important;
+  }
+
+  .dark .text-gray-400 {
+    color: #E2E8F0 !important;
+  }
+
+  /* Borders & Dividers */
+  .dark .border-\[\#E5E7EB\],
+  .dark .border-slate-200,
+  .dark .border-gray-200 {
+    border-color: #1E293B !important;
+  }
+
+  .dark .divide-\[\#E5E7EB\] > :not([hidden]) ~ :not([hidden]),
+  .dark .divide-\[\#F1F5F9\] > :not([hidden]) ~ :not([hidden]),
+  .dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
     border-color: #1E293B !important;
   }
 
@@ -73,12 +134,12 @@
   .dark textarea {
     background-color: #0B1120 !important;
     border-color: #1E293B !important;
-    color: #F8FAFC !important;
+    color: #FFFFFF !important;
   }
 
   .dark input::placeholder,
   .dark textarea::placeholder {
-    color: #64748B !important;
+    color: #94A3B8 !important;
   }
 
   /* Tables */
@@ -88,41 +149,47 @@
 
   .dark table thead th {
     background-color: #0B1120 !important;
-    color: #94A3B8 !important;
+    color: #F8FAFC !important;
   }
 
   .dark table tbody tr:hover {
     background-color: #1E293B !important;
   }
 
-  /* Dividers and borders */
-  .dark .divide-\[\#E5E7EB\] > :not([hidden]) ~ :not([hidden]) {
-    border-color: #1E293B !important;
-  }
-
-  .dark .divide-\[\#F1F5F9\] > :not([hidden]) ~ :not([hidden]) {
-    border-color: #1E293B !important;
-  }
-
-  /* Slate utility overrides for dark mode */
-  .dark .bg-slate-50 {
+  /* Slate background utility overrides for dark mode */
+  .dark .bg-slate-50,
+  .dark .bg-gray-50 {
     background-color: #0B1120 !important;
   }
 
-  .dark .hover\:bg-slate-50:hover {
+  .dark .hover\:bg-slate-50:hover,
+  .dark .hover\:bg-gray-50:hover {
     background-color: #1E293B !important;
   }
 
-  .dark .bg-slate-100 {
+  .dark .bg-slate-100,
+  .dark .bg-gray-100 {
     background-color: #1E293B !important;
   }
 
-  .dark .text-slate-600 {
-    color: #94A3B8 !important;
+  .dark .hover\:bg-slate-100:hover,
+  .dark .hover\:bg-gray-100:hover {
+    background-color: #2D3B4E !important;
   }
 
-  .dark .text-slate-700 {
-    color: #E2E8F0 !important;
+  /* Recharts & Charts */
+  .dark svg text {
+    fill: #F1F5F9 !important;
+  }
+
+  .dark .recharts-cartesian-grid line {
+    stroke: #1E293B !important;
+  }
+
+  .dark .recharts-default-tooltip {
+    background-color: #131B2E !important;
+    border-color: #1E293B !important;
+    color: #FFFFFF !important;
   }
 
   /* Scrollbars */
