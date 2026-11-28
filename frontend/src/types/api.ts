@@ -139,6 +139,17 @@ export interface TeamOut {
   created_at: string;
 }
 
+export interface TeamMemberOut {
+  id: number;
+  full_name: string;
+  email: string;
+  role: string;
+  team_id: number | null;
+  team_name: string | null;
+  teams: string[];
+  is_active: boolean;
+}
+
 // Projects
 export interface ProjectCreate {
   title: string;

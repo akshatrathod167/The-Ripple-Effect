@@ -28,3 +28,15 @@ class TeamOut(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+class TeamMemberOut(BaseModel):
+    id: int
+    full_name: str
+    email: str
+    role: str
+    team_id: Optional[int] = None
+    team_name: Optional[str] = None
+    teams: List[str] = []
+    is_active: bool = True
+
+    model_config = ConfigDict(from_attributes=True)

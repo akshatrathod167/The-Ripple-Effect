@@ -6,14 +6,18 @@ import {
   CheckCircle2,
   ClipboardList,
   Plus,
+  RotateCw,
+  Search,
   Send,
   UserPlus,
+  Users,
+  X,
   XCircle,
 } from 'lucide-react';
-import { tasksApi, usersApi, workApi } from '../../api/services';
+import { tasksApi, teamsApi, usersApi, workApi } from '../../api/services';
 import { getErrorMessage } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import type { TaskOut, UserOut, WorkOut } from '../../types/api';
+import type { TaskOut, TeamMemberOut, WorkOut } from '../../types/api';
 import { formatDate } from '../../utils/format';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { AlertBanner, Card, EmptyState, Skeleton } from '../../components/ui/Primitives';
@@ -26,7 +30,6 @@ interface TaskFormValues {
   title: string;
   description: string;
   deadline: string;
-  assignee_ids_raw: string;
 }
 
 export function TasksPage() {
@@ -36,7 +39,10 @@ export function TasksPage() {
 
   const [tasks, setTasks] = useState<TaskOut[]>([]);
   const [works, setWorks] = useState<WorkOut[]>([]);
-  const [employees, setEmployees] = useState<UserOut[]>([]);
+  const [employees, setEmployees] = useState<TeamMemberOut[]>([]);
+  const [employeesLoading, setEmployeesLoading] = useState(false);
+  const [employeesError, setEmployeesError] = useState<string | null>(null);
+  const [empSearch, setEmpSearch] = useState('');
   const [selectedAssigneeIds, setSelectedAssigneeIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -55,15 +61,28 @@ export function TasksPage() {
 
   const form = useForm<TaskFormValues>();
 
+  const loadEmployees = async () => {
+    if (!canLead) return;
+    setEmployeesLoading(true);
+    setEmployeesError(null);
+    try {
+      const members = await teamsApi.getMyMembers();
+      setEmployees(members);
+    } catch (err) {
+      setEmployeesError(getErrorMessage(err, 'Failed to load team employees'));
+    } finally {
+      setEmployeesLoading(false);
+    }
+  };
+
   const loadData = async () => {
     setLoading(true);
     try {
       const [t, w] = await Promise.all([tasksApi.list(), workApi.list()]);
       setTasks(t);
       setWorks(w);
-      if (isManager) {
-        const u = await usersApi.list();
-        setEmployees(u.filter((x) => x.is_active));
+      if (canLead) {
+        await loadEmployees();
       }
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to load tasks'));
@@ -74,7 +93,18 @@ export function TasksPage() {
 
   useEffect(() => {
     loadData();
-  }, [isManager]);
+  }, [canLead]);
+
+  const filteredEmployees = useMemo(() => {
+    const q = empSearch.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter(
+      (e) =>
+        e.full_name.toLowerCase().includes(q) ||
+        e.email.toLowerCase().includes(q) ||
+        (e.team_name ?? '').toLowerCase().includes(q)
+    );
+  }, [employees, empSearch]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -89,24 +119,32 @@ export function TasksPage() {
 
   const openCreate = () => {
     setSelectedAssigneeIds([]);
+    setEmpSearch('');
+    const acceptedWorks = works.filter((w) => w.status === 'accepted' || w.status === 'in_progress');
+    const defaultWork = acceptedWorks[0] || works[0];
     form.reset({
-      work_assignment_id: works[0] ? String(works[0].id) : '',
+      work_assignment_id: defaultWork ? String(defaultWork.id) : '',
       parent_task_id: '',
       title: '',
       description: '',
       deadline: '',
-      assignee_ids_raw: '',
     });
     setCreateOpen(true);
+    if (employees.length === 0) {
+      loadEmployees();
+    }
   };
 
   const onCreateTask = async (values: TaskFormValues) => {
     setError(null);
-    const parsedRaw = values.assignee_ids_raw
-      .split(',')
-      .map((s) => Number(s.trim()))
-      .filter((n) => Number.isInteger(n) && n > 0);
-    const assignee_ids = Array.from(new Set([...selectedAssigneeIds, ...parsedRaw]));
+    if (!values.work_assignment_id) {
+      setError('Please select a work assignment.');
+      return;
+    }
+    if (!values.title.trim()) {
+      setError('Task title is required.');
+      return;
+    }
 
     try {
       const created = await tasksApi.create({
@@ -115,11 +153,13 @@ export function TasksPage() {
         title: values.title.trim(),
         description: values.description.trim() || undefined,
         deadline: values.deadline || null,
-        assignee_ids,
+        assignee_ids: selectedAssigneeIds,
       });
       setTasks((prev) => [created, ...prev]);
       setCreateOpen(false);
+      setSelectedAssigneeIds([]);
       setSuccess('Task created and assignees notified.');
+      window.dispatchEvent(new CustomEvent('rippleops:work-updated'));
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to create task'));
     }
@@ -418,51 +458,158 @@ export function TasksPage() {
             </div>
           </div>
 
-          {employees.length > 0 && (
-            <div>
-              <label className="block text-xs font-semibold uppercase text-[#374151]">
-                Select Assignees
+          {/* Employee Multi-Select Interface */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[#374151]">
+                Assign Employees {selectedAssigneeIds.length > 0 && `(${selectedAssigneeIds.length} selected)`}
               </label>
-              <div className="mt-1.5 flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
-                {employees.map((emp) => {
-                  const active = selectedAssigneeIds.includes(emp.id);
+              {selectedAssigneeIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedAssigneeIds([])}
+                  className="text-xs text-[#2563EB] hover:underline"
+                >
+                  Clear all
+                </button>
+              )}
+            </div>
+
+            {/* Selected Chips */}
+            {selectedAssigneeIds.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 p-2 rounded-xl bg-slate-50 border border-slate-200 max-h-24 overflow-y-auto">
+                {selectedAssigneeIds.map((id) => {
+                  const emp = employees.find((e) => e.id === id);
                   return (
-                    <button
-                      key={emp.id}
-                      type="button"
-                      onClick={() =>
-                        setSelectedAssigneeIds((prev) =>
-                          active ? prev.filter((x) => x !== emp.id) : [...prev, emp.id]
-                        )
-                      }
-                      className={`rounded-lg border px-2.5 py-1 text-xs ${
-                        active
-                          ? 'border-[#172554] bg-[#172554] text-white'
-                          : 'border-[#E5E7EB] bg-white text-[#6B7280]'
-                      }`}
+                    <span
+                      key={id}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#172554] text-white px-2.5 py-1 text-xs font-medium"
                     >
-                      {emp.full_name} (#{emp.id})
-                    </button>
+                      <span>{emp ? emp.full_name : `User #${id}`}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedAssigneeIds((prev) => prev.filter((x) => x !== id))}
+                        className="hover:text-red-300 transition-colors"
+                        aria-label="Remove employee"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
                   );
                 })}
               </div>
-            </div>
-          )}
+            )}
 
-          <div>
-            <label className="block text-xs font-semibold uppercase text-[#374151]">
-              Assignee User IDs (comma-separated)
-            </label>
-            <input
-              type="text"
-              {...form.register('assignee_ids_raw')}
-              placeholder="e.g. 3, 4"
-              className="mt-1.5 h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3.5 text-sm"
-            />
-            {!isManager && (
-              <p className="mt-1 text-[11px] text-[#6B7280]">
-                Note: Backend GET /api/users/ is restricted to managers, so Team Leaders enter numeric user IDs directly.
-              </p>
+            {/* Search Bar */}
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#6B7280]" />
+              <input
+                type="text"
+                value={empSearch}
+                onChange={(e) => setEmpSearch(e.target.value)}
+                placeholder="Search employees by name or email..."
+                className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] pl-9 pr-3 text-sm focus:border-[#2563EB] focus:outline-none focus:ring-1 focus:ring-[#2563EB]"
+              />
+            </div>
+
+            {/* Employee List Box */}
+            {employeesLoading ? (
+              <div className="rounded-xl border border-[#E5E7EB] p-4 text-center text-xs text-[#6B7280]">
+                <RotateCw className="mx-auto h-5 w-5 animate-spin mb-1 text-[#2563EB]" />
+                Loading team employees...
+              </div>
+            ) : employeesError ? (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-[#DC2626] flex items-center justify-between">
+                <span>{employeesError}</span>
+                <button
+                  type="button"
+                  onClick={loadEmployees}
+                  className="font-semibold underline hover:text-red-800"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : employees.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[#E5E7EB] p-4 text-center text-xs text-[#6B7280]">
+                <Users className="mx-auto h-6 w-6 text-[#9CA3AF] mb-1" />
+                <p className="font-medium text-slate-700">No employees available</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  No active employees belong to your authorized teams.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[#E5E7EB] bg-white divide-y divide-[#F1F5F9] max-h-52 overflow-y-auto">
+                {/* Select All Row */}
+                <div className="flex items-center justify-between px-3.5 py-2 bg-slate-50 sticky top-0 z-10 border-b border-[#E5E7EB]">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-[#111827] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={
+                        filteredEmployees.length > 0 &&
+                        filteredEmployees.every((e) => selectedAssigneeIds.includes(e.id))
+                      }
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          const toAdd = filteredEmployees.map((emp) => emp.id);
+                          setSelectedAssigneeIds((prev) => Array.from(new Set([...prev, ...toAdd])));
+                        } else {
+                          const visibleIds = new Set(filteredEmployees.map((emp) => emp.id));
+                          setSelectedAssigneeIds((prev) => prev.filter((id) => !visibleIds.has(id)));
+                        }
+                      }}
+                      className="rounded border-[#D1D5DB] text-[#172554] focus:ring-[#172554] h-4 w-4"
+                    />
+                    <span>Select All Visible ({filteredEmployees.length})</span>
+                  </label>
+                  <span className="text-[11px] text-[#6B7280]">
+                    {selectedAssigneeIds.length} of {employees.length} selected
+                  </span>
+                </div>
+
+                {filteredEmployees.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-[#6B7280]">
+                    No employees matching "{empSearch}"
+                  </div>
+                ) : (
+                  filteredEmployees.map((emp) => {
+                    const isSelected = selectedAssigneeIds.includes(emp.id);
+                    return (
+                      <label
+                        key={emp.id}
+                        className={`flex items-center gap-3 px-3.5 py-2.5 transition cursor-pointer hover:bg-slate-50 ${
+                          isSelected ? 'bg-blue-50/40' : ''
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => {
+                            setSelectedAssigneeIds((prev) =>
+                              isSelected ? prev.filter((id) => id !== emp.id) : [...prev, emp.id]
+                            );
+                          }}
+                          className="rounded border-[#D1D5DB] text-[#172554] focus:ring-[#172554] h-4 w-4"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-medium text-[#111827] truncate">
+                              {emp.full_name}
+                            </span>
+                            {emp.team_name && (
+                              <span className="ml-2 inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                                {emp.team_name}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#6B7280] truncate">
+                            {emp.email} · Employee
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
             )}
           </div>
 

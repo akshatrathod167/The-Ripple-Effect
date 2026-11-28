@@ -30,6 +30,7 @@ import type {
   TaskOut,
   TaskUpdate,
   TeamCreate,
+  TeamMemberOut,
   TeamOut,
   TeamReport,
   TeamUpdate,
@@ -79,6 +80,7 @@ export const departmentsApi = {
 
 export const teamsApi = {
   list: () => apiClient.get<TeamOut[]>('/api/teams/').then((r) => r.data),
+  getMyMembers: () => apiClient.get<TeamMemberOut[]>('/api/teams/my-members').then((r) => r.data),
   get: (id: number) => apiClient.get<TeamOut>(`/api/teams/${id}`).then((r) => r.data),
   create: (data: TeamCreate) => apiClient.post<TeamOut>('/api/teams/', data).then((r) => r.data),
   update: (id: number, data: TeamUpdate) =>

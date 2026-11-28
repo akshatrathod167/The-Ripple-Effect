@@ -5,7 +5,7 @@ from app.database import get_db
 from app.dependencies import get_current_user, require_manager, require_team_leader
 from app.models.team import Team, TeamMember
 from app.models.user import User, UserRole
-from app.schemas.team import TeamCreate, TeamUpdate, TeamMemberAdd, TeamMemberBulkAdd, TeamOut
+from app.schemas.team import TeamCreate, TeamUpdate, TeamMemberAdd, TeamMemberBulkAdd, TeamOut, TeamMemberOut
 from app.services.notification_service import create_notification
 from app.models.notification import NotificationType
 
@@ -30,6 +30,68 @@ def list_teams(db: Session = Depends(get_db), user: User = Depends(get_current_u
         member_rows = db.query(TeamMember).filter(TeamMember.user_id == user.id).all()
         team_ids = [m.team_id for m in member_rows]
         return db.query(Team).filter(Team.id.in_(team_ids)).all()
+
+@router.get("/my-members", response_model=List[TeamMemberOut])
+def get_my_team_members(db: Session = Depends(get_db), current_user: User = Depends(require_team_leader)):
+    if current_user.role == UserRole.manager:
+        teams = db.query(Team).all()
+    else:
+        teams = db.query(Team).filter(Team.leader_id == current_user.id).all()
+
+    if not teams:
+        return []
+
+    team_map = {t.id: t.name for t in teams}
+    team_ids = list(team_map.keys())
+
+    memberships = (
+        db.query(TeamMember)
+        .filter(TeamMember.team_id.in_(team_ids))
+        .all()
+    )
+    if not memberships:
+        return []
+
+    member_user_ids = list({m.user_id for m in memberships})
+    users = (
+        db.query(User)
+        .filter(
+            User.id.in_(member_user_ids),
+            User.role == UserRole.employee,
+            User.is_active == True,
+        )
+        .all()
+    )
+    user_dict = {u.id: u for u in users}
+
+    user_teams_map: dict[int, list[tuple[int, str]]] = {}
+    for m in memberships:
+        if m.user_id in user_dict:
+            t_name = team_map.get(m.team_id, "")
+            user_teams_map.setdefault(m.user_id, []).append((m.team_id, t_name))
+
+    result: List[TeamMemberOut] = []
+    for uid, user in user_dict.items():
+        team_tuples = user_teams_map.get(uid, [])
+        primary_team_id = team_tuples[0][0] if team_tuples else None
+        primary_team_name = team_tuples[0][1] if team_tuples else None
+        all_team_names = [t[1] for t in team_tuples if t[1]]
+
+        result.append(
+            TeamMemberOut(
+                id=user.id,
+                full_name=user.full_name,
+                email=user.email,
+                role=user.role.value,
+                team_id=primary_team_id,
+                team_name=", ".join(all_team_names) if all_team_names else primary_team_name,
+                teams=all_team_names,
+                is_active=user.is_active,
+            )
+        )
+
+    result.sort(key=lambda x: x.full_name.lower())
+    return result
 
 @router.get("/{team_id}", response_model=TeamOut)
 def get_team(team_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):

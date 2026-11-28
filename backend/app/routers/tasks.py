@@ -6,6 +6,8 @@ from app.database import get_db
 from app.dependencies import get_current_user, require_team_leader
 from app.models.task import Task, TaskAssignee, TaskStatus
 from app.models.user import User, UserRole
+from app.models.work import WorkAssignment
+from app.models.team import Team, TeamMember
 from app.schemas.task import (TaskCreate, TaskUpdate, TaskProgressUpdate,
                                TaskBlockerReport, TaskSubmit, TaskReview, TaskAssigneeAdd, TaskOut)
 from app.services.notification_service import create_notification
@@ -15,6 +17,50 @@ router = APIRouter(prefix="/api/tasks", tags=["Tasks"])
 
 @router.post("/", response_model=TaskOut, status_code=201)
 def create_task(body: TaskCreate, db: Session = Depends(get_db), leader: User = Depends(require_team_leader)):
+    work = db.query(WorkAssignment).filter(WorkAssignment.id == body.work_assignment_id).first()
+    if not work:
+        raise HTTPException(404, "Work assignment not found")
+
+    if leader.role == UserRole.team_leader:
+        if work.assigned_to_leader_id != leader.id:
+            raise HTTPException(403, "You are not authorized to create tasks for this work assignment")
+
+    if body.parent_task_id:
+        parent = db.query(Task).filter(Task.id == body.parent_task_id).first()
+        if not parent:
+            raise HTTPException(404, "Parent task not found")
+        if parent.work_assignment_id != body.work_assignment_id:
+            raise HTTPException(400, "Parent task does not belong to the specified work assignment")
+
+    # Deduplicate assignee_ids while preserving order
+    deduped_assignee_ids = list(dict.fromkeys(body.assignee_ids))
+
+    if leader.role == UserRole.team_leader:
+        leader_team_ids = [t.id for t in db.query(Team.id).filter(Team.leader_id == leader.id).all()]
+        authorized_emp_ids = set(
+            uid for (uid,) in db.query(TeamMember.user_id)
+            .join(User, User.id == TeamMember.user_id)
+            .filter(
+                TeamMember.team_id.in_(leader_team_ids),
+                User.is_active == True,
+                User.role == UserRole.employee,
+            )
+            .all()
+        )
+        authorized_emp_ids.add(leader.id)
+
+        for uid in deduped_assignee_ids:
+            if uid not in authorized_emp_ids:
+                raise HTTPException(
+                    400,
+                    f"Unauthorized employee ID: {uid}. Assignees must belong to a team you lead."
+                )
+    else:
+        valid_uids = set(uid for (uid,) in db.query(User.id).filter(User.is_active == True).all())
+        for uid in deduped_assignee_ids:
+            if uid not in valid_uids:
+                raise HTTPException(400, f"Invalid assignee user ID: {uid}")
+
     task = Task(
         work_assignment_id=body.work_assignment_id,
         parent_task_id=body.parent_task_id,
@@ -25,11 +71,18 @@ def create_task(body: TaskCreate, db: Session = Depends(get_db), leader: User = 
     )
     db.add(task)
     db.flush()
-    for uid in body.assignee_ids:
+
+    for uid in deduped_assignee_ids:
         db.add(TaskAssignee(task_id=task.id, user_id=uid))
-        create_notification(db, uid, NotificationType.task_assigned,
-                            "Task Assigned", f"You have been assigned: {task.title}",
-                            {"task_id": task.id})
+        create_notification(
+            db,
+            uid,
+            NotificationType.task_assigned,
+            "Task Assigned",
+            f"You have been assigned: {task.title}",
+            {"task_id": task.id},
+        )
+
     db.commit()
     db.refresh(task)
     return task
@@ -138,6 +191,22 @@ def add_assignees(task_id: int, body: TaskAssigneeAdd, db: Session = Depends(get
     task = db.query(Task).filter(Task.id == task_id).first()
     if not task:
         raise HTTPException(404, "Task not found")
+
+    if leader.role == UserRole.team_leader:
+        work = db.query(WorkAssignment).filter(WorkAssignment.id == task.work_assignment_id).first()
+        if not work or work.assigned_to_leader_id != leader.id:
+            raise HTTPException(403, "You are not authorized to manage this task")
+
+        leader_team_ids = [t.id for t in db.query(Team.id).filter(Team.leader_id == leader.id).all()]
+        is_authorized = db.query(TeamMember).join(User, User.id == TeamMember.user_id).filter(
+            TeamMember.team_id.in_(leader_team_ids),
+            TeamMember.user_id == body.user_id,
+            User.is_active == True,
+            User.role == UserRole.employee,
+        ).first()
+        if not is_authorized and body.user_id != leader.id:
+            raise HTTPException(400, f"Unauthorized employee ID: {body.user_id}. Assignees must belong to a team you lead.")
+
     exists = db.query(TaskAssignee).filter(TaskAssignee.task_id == task_id, TaskAssignee.user_id == body.user_id).first()
     if not exists:
         db.add(TaskAssignee(task_id=task_id, user_id=body.user_id, deadline=body.deadline))
