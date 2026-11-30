@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     APP_ENV: str = "development"
     DEBUG: bool = True
-    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173"
+    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173,https://the-ripple-effect-peach.vercel.app"
     UPLOAD_DIR: str = "./uploads"
     MAX_UPLOAD_MB: int = 50
     PS02_DATASET_PATH: str = "./data/PS02_Ripple_Effect.xlsx"

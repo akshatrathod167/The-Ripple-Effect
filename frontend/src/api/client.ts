@@ -104,6 +104,9 @@ apiClient.interceptors.response.use(
 
 export function getErrorMessage(err: unknown, fallback = 'An unexpected error occurred'): string {
   if (axios.isAxiosError(err)) {
+    if (err.response?.status === 404 && (!err.response.data || typeof err.response.data !== 'object')) {
+      return 'API service not found (404). Please ensure the backend server is running and configured.';
+    }
     const detail = err.response?.data?.detail;
     if (typeof detail === 'string') return detail;
     if (Array.isArray(detail) && detail.length > 0) {
