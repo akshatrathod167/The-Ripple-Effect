@@ -1,6 +1,7 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { tokenStorage } from './tokenStorage';
 import type { TokenResponse } from '../types/api';
+import { handleMockRequest } from './mockEngine';
 
 // In dev, Vite proxies `/api` to `http://localhost:8000`, or VITE_API_BASE_URL can override.
 const baseURL = import.meta.env.VITE_API_BASE_URL || '';
@@ -39,6 +40,19 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   if (token && config.headers) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+
+  // On static deployments (e.g. Vercel) where no external backend URL is provided:
+  if (
+    (!baseURL || baseURL === '') &&
+    typeof window !== 'undefined' &&
+    !['localhost', '127.0.0.1'].includes(window.location.hostname)
+  ) {
+    const mock = handleMockRequest(config);
+    if (mock) {
+      config.adapter = () => Promise.resolve(mock);
+    }
+  }
+
   return config;
 });
 
@@ -46,6 +60,20 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+
+    // Fallback to in-browser PS-02 engine if network error or 404/405 from static server
+    if (
+      !error.response ||
+      error.message === 'Network Error' ||
+      error.code === 'ERR_NETWORK' ||
+      error.response?.status === 404 ||
+      error.response?.status === 405
+    ) {
+      const mock = handleMockRequest(originalRequest);
+      if (mock) {
+        return Promise.resolve(mock);
+      }
+    }
 
     const isAuthEndpoint =
       originalRequest?.url?.includes('/api/auth/login') ||
