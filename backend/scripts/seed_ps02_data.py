@@ -3,18 +3,11 @@ import sys
 import json
 from datetime import datetime, timezone, date
 
-BACKEND_DIR = "/Users/ashwin_1708/The-Ripple-Effect/backend"
-SCRATCH_DIR = "/Users/ashwin_1708/.gemini/antigravity/brain/a090d919-176f-484d-885e-8778639cc9e3/scratch"
-DB_PATH = os.path.join(SCRATCH_DIR, "local_rippleops.db")
+BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if BACKEND_DIR not in sys.path:
+    sys.path.insert(0, BACKEND_DIR)
 
-os.environ.setdefault("DATABASE_URL", f"sqlite:///{DB_PATH}")
-sys.path.insert(0, BACKEND_DIR)
-
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
-import app.database as app_db
-from app.database import Base
+from app.database import Base, SessionLocal, engine
 from app.core.security import hash_password
 from app.models.user import User, UserRole
 from app.models.department import Department
@@ -27,15 +20,19 @@ from app.models.dependency import Dependency, DependencyType
 from app.models.impact import ImpactRecord, ImpactLevel
 from app.models.notification import Notification, NotificationType
 
-engine = create_engine(f"sqlite:///{DB_PATH}", connect_args={"check_same_thread": False})
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-Base.metadata.create_all(bind=engine)
+def seed(db=None):
+    close_at_end = False
+    if db is None:
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        close_at_end = True
 
-def seed():
-    db = SessionLocal()
-    json_path = os.path.join(BACKEND_DIR, "../data/PS02_Ripple_Effect.json")
-    if not os.path.exists(json_path):
-        json_path = "./data/PS02_Ripple_Effect.json"
+    try:
+        json_path = os.path.join(BACKEND_DIR, "../data/PS02_Ripple_Effect.json")
+        if not os.path.exists(json_path):
+            json_path = "./data/PS02_Ripple_Effect.json"
+        if not os.path.exists(json_path):
+            json_path = os.path.join(BACKEND_DIR, "data/PS02_Ripple_Effect.json")
     
     with open(json_path, "r") as f:
         data = json.load(f)
@@ -287,7 +284,10 @@ def seed():
                         db.add(rec)
                         queue.append((nbr, path + [nbr], depth + 1))
 
-    db.commit()
+        db.commit()
+    finally:
+        if close_at_end:
+            db.close()
     print("PS-02 Data Seeding Completed Successfully!")
     print(f"Total Users: {db.query(User).count()}")
     print(f"Total Projects: {db.query(Project).count()}")
