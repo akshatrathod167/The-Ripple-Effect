@@ -22,6 +22,7 @@ import type {
   PasswordResetRequestResponse,
   ProjectCreate,
   ProjectOut,
+  ProjectOverviewOut,
   ProjectReport,
   ProjectUpdate,
   RegisterRequest,
@@ -97,6 +98,7 @@ export const teamsApi = {
 export const projectsApi = {
   list: () => apiClient.get<ProjectOut[]>('/api/projects/').then((r) => r.data),
   get: (id: number) => apiClient.get<ProjectOut>(`/api/projects/${id}`).then((r) => r.data),
+  getOverview: (id: number) => apiClient.get<ProjectOverviewOut>(`/api/projects/${id}/overview`).then((r) => r.data),
   create: (data: ProjectCreate) => apiClient.post<ProjectOut>('/api/projects/', data).then((r) => r.data),
   update: (id: number, data: ProjectUpdate) =>
     apiClient.patch<ProjectOut>(`/api/projects/${id}`, data).then((r) => r.data),

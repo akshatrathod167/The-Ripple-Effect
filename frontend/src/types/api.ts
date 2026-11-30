@@ -163,20 +163,41 @@ export interface TeamMemberOut {
 export interface ProjectCreate {
   title: string;
   description?: string;
+  objectives?: string;
+  scope?: string;
+  requirements?: string;
+  category?: string;
+  priority?: string;
   start_date?: string | null;
   end_date?: string | null;
   department_ids: number[];
+  team_ids?: number[];
   leader_ids: number[];
+  instructions?: string;
+  deliverables?: string;
+  success_criteria?: string;
+  confidentiality?: string;
+  team_deadlines?: Record<string, string>;
+  publish?: boolean;
 }
 
 export interface ProjectUpdate {
   title?: string;
   description?: string;
+  objectives?: string;
+  scope?: string;
+  requirements?: string;
+  category?: string;
+  priority?: string;
   status?: ProjectStatus;
   start_date?: string | null;
   end_date?: string | null;
   department_ids?: number[];
+  team_ids?: number[];
   leader_ids?: number[];
+  instructions?: string;
+  deliverables?: string;
+  publish?: boolean;
 }
 
 export interface ProjectOut {
@@ -185,9 +206,58 @@ export interface ProjectOut {
   description: string | null;
   manager_id: number | null;
   status: ProjectStatus;
+  priority?: string;
+  category?: string;
+  objectives?: string | null;
+  scope?: string | null;
+  requirements?: string | null;
+  instructions?: string | null;
+  deliverables?: string | null;
+  success_criteria?: string | null;
+  confidentiality?: string;
   start_date: string | null;
   end_date: string | null;
+  departments_count?: number;
+  leaders_count?: number;
+  work_assignments_count?: number;
   created_at: string;
+}
+
+export interface ProjectActivityItem {
+  id: number;
+  action: string;
+  actor_name: string;
+  details: string;
+  timestamp: string;
+}
+
+export interface ProjectTeamProgress {
+  name: string;
+  progress_pct: number;
+  tasks_count: number;
+  completed_count: number;
+  leader_name?: string | null;
+}
+
+export interface ProjectOverviewOut {
+  project_id: number;
+  title: string;
+  status: string;
+  priority: string;
+  overall_progress: number;
+  total_teams: number;
+  total_leaders: number;
+  total_employees: number;
+  total_tasks: number;
+  completed_tasks: number;
+  pending_tasks: number;
+  in_progress_tasks: number;
+  blocked_tasks: number;
+  overdue_tasks: number;
+  progress_by_team: ProjectTeamProgress[];
+  progress_by_leader: ProjectTeamProgress[];
+  task_status_distribution: Record<string, number>;
+  activities: ProjectActivityItem[];
 }
 
 // Work Assignments

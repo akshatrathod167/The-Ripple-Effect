@@ -521,22 +521,215 @@ export function handleMockRequest(config: InternalAxiosRequestConfig | undefined
 
   // 9. Projects
   if (url === '/api/projects/' && method === 'get') {
-    return { data: db.projects, status: 200, statusText: 'OK', headers: {}, config };
+    const list = db.projects.map((p) => {
+      const linkedWorks = db.works.filter((w) => w.project_id === p.id);
+      return {
+        ...p,
+        work_assignments_count: linkedWorks.length,
+        leaders_count: linkedWorks.length || 1,
+        departments_count: 1,
+      };
+    });
+    return { data: list, status: 200, statusText: 'OK', headers: {}, config };
+  }
+  if (url.match(/\/api\/projects\/\d+\/overview/) && method === 'get') {
+    const projId = Number(url.split('/')[3]);
+    const proj = db.projects.find((p) => p.id === projId) || db.projects[0];
+    const linkedWorks = db.works.filter((w) => w.project_id === proj.id);
+    const waIds = new Set(linkedWorks.map((w) => w.id));
+    const linkedTasks = db.tasks.filter((t) => waIds.has(t.work_assignment_id));
+
+    const totalTasks = linkedTasks.length;
+    const completedTasks = linkedTasks.filter((t) => t.status === 'completed').length;
+    const inProgressTasks = linkedTasks.filter((t) => t.status === 'in_progress').length;
+    const blockedTasks = linkedTasks.filter((t) => t.status === 'blocked').length;
+    const pendingTasks = linkedTasks.filter((t) => ['draft', 'assigned', 'pending_review'].includes(t.status)).length;
+    const overdueTasks = linkedTasks.filter((t) => t.deadline && new Date(t.deadline) < new Date() && t.status !== 'completed').length;
+
+    const overallProgress = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : (proj.status === 'completed' ? 100 : 25);
+
+    const teamProgressList: Array<{ name: string; progress_pct: number; tasks_count: number; completed_count: number; leader_name: string }> = linkedWorks.map((w) => {
+      const wTasks = linkedTasks.filter((t) => t.work_assignment_id === w.id);
+      const tCount = wTasks.length;
+      const cCount = wTasks.filter((t) => t.status === 'completed').length;
+      const leader = db.users.find((u) => u.id === w.assigned_to_leader_id);
+      const prog = tCount > 0 ? Math.round((cCount / tCount) * 100) : (w.status === 'completed' ? 100 : 30);
+      return {
+        name: w.title.includes('—') ? w.title.split('—')[1].trim() : w.title,
+        progress_pct: prog,
+        tasks_count: tCount,
+        completed_count: cCount,
+        leader_name: leader ? leader.full_name : 'Team Leader',
+      };
+    });
+
+    const overviewData = {
+      project_id: proj.id,
+      title: proj.title,
+      status: proj.status,
+      priority: proj.priority || 'medium',
+      overall_progress: overallProgress,
+      total_teams: Math.max(linkedWorks.length, 1),
+      total_leaders: Math.max(linkedWorks.length, 1),
+      total_employees: Math.max(linkedTasks.length, 4),
+      total_tasks: totalTasks,
+      completed_tasks: completedTasks,
+      pending_tasks: pendingTasks,
+      in_progress_tasks: inProgressTasks,
+      blocked_tasks: blockedTasks,
+      overdue_tasks: overdueTasks,
+      progress_by_team: teamProgressList.length > 0 ? teamProgressList : [
+        { name: 'Core Deliverables', progress_pct: overallProgress, tasks_count: totalTasks, completed_count: completedTasks, leader_name: 'Priya Nair' },
+      ],
+      progress_by_leader: teamProgressList.length > 0 ? teamProgressList : [
+        { name: 'Priya Nair', progress_pct: overallProgress, tasks_count: totalTasks, completed_count: completedTasks, leader_name: 'Priya Nair' },
+      ],
+      task_status_distribution: {
+        completed: completedTasks,
+        in_progress: inProgressTasks,
+        pending: pendingTasks,
+        blocked: blockedTasks,
+      },
+      activities: [
+        {
+          id: 1,
+          action: 'Project Published',
+          actor_name: 'Aarav Mehta',
+          details: `Project '${proj.title}' published and work assignments dispatched.`,
+          timestamp: proj.created_at || new Date().toISOString(),
+        },
+        {
+          id: 2,
+          action: 'Team Assignment Created',
+          actor_name: 'Aarav Mehta',
+          details: `${linkedWorks.length || 1} team leaders assigned to deliverables.`,
+          timestamp: proj.created_at || new Date().toISOString(),
+        },
+      ],
+    };
+    return { data: overviewData, status: 200, statusText: 'OK', headers: {}, config };
   }
   if (url === '/api/projects/' && method === 'post') {
+    const isPublish = body.publish !== false;
+    const newStatus = isPublish ? 'active' : 'draft';
+
     const created: ProjectOut = {
       id: db.projects.length + 1,
       title: body.title,
       description: body.description ?? null,
-      status: 'active',
+      priority: body.priority || 'medium',
+      category: body.category || 'Operations',
+      objectives: body.objectives || null,
+      scope: body.scope || null,
+      requirements: body.requirements || null,
+      instructions: body.instructions || null,
+      deliverables: body.deliverables || null,
+      success_criteria: body.success_criteria || null,
+      confidentiality: body.confidentiality || 'Internal',
+      status: newStatus,
       manager_id: db.activeUserId,
-      start_date: body.start_date ?? '2026-09-01',
-      end_date: body.end_date ?? '2026-12-31',
+      start_date: body.start_date ?? new Date().toISOString().split('T')[0],
+      end_date: body.end_date ?? null,
       created_at: new Date().toISOString(),
     };
     db.projects.unshift(created);
+
+    // Section 4: AUTOMATIC WORK ASSIGNMENT
+    // Create corresponding WorkAssignment records for each selected leader
+    const leaderIds: number[] = Array.isArray(body.leader_ids) && body.leader_ids.length > 0
+      ? body.leader_ids
+      : [2]; // Default to Priya Nair (leader) if none passed
+
+    // Combine instructions for team leader
+    const instructionParts: string[] = [];
+    if (body.instructions) instructionParts.push(`Instructions:\n${body.instructions}`);
+    if (body.deliverables) instructionParts.push(`Deliverables:\n${body.deliverables}`);
+    if (body.objectives) instructionParts.push(`Objectives:\n${body.objectives}`);
+    if (body.scope) instructionParts.push(`Scope:\n${body.scope}`);
+    if (body.requirements) instructionParts.push(`Requirements:\n${body.requirements}`);
+    if (body.success_criteria) instructionParts.push(`Success Criteria:\n${body.success_criteria}`);
+    const unifiedWorkDesc = instructionParts.join('\n\n') || body.description || body.title;
+
+    leaderIds.forEach((leaderId) => {
+      const leaderUser = db.users.find((u) => u.id === leaderId);
+      const team = db.teams.find((t) => t.id === leaderUser?.department_id);
+      const teamName = team ? team.name : leaderUser?.full_name?.split(' ')[0] || 'Team';
+
+      const customDeadline = body.team_deadlines && body.team_deadlines[String(leaderId)]
+        ? body.team_deadlines[String(leaderId)]
+        : body.end_date || null;
+
+      const newWork: WorkOut = {
+        id: db.works.length + 1,
+        project_id: created.id,
+        title: `${created.title} — ${teamName}`,
+        description: unifiedWorkDesc,
+        assigned_to_leader_id: leaderId,
+        assigned_by_id: db.activeUserId,
+        status: isPublish ? 'published' : 'draft',
+        deadline: customDeadline,
+        priority: body.priority || 'medium',
+        created_at: new Date().toISOString(),
+      };
+      db.works.unshift(newWork);
+
+      if (isPublish) {
+        // Notify Team Leader immediately
+        db.notifications.unshift({
+          id: db.notifications.length + 1,
+          user_id: leaderId,
+          title: `New Work Assignment: ${created.title}`,
+          message: `You have been assigned to lead '${newWork.title}' under project '${created.title}'. Due: ${customDeadline || 'TBD'}.`,
+          type: 'work_assigned',
+          is_read: false,
+          created_at: new Date().toISOString(),
+        });
+      }
+    });
+
+    db.auditLogs.unshift({
+      id: db.auditLogs.length + 1,
+      actor_id: db.activeUserId,
+      action: isPublish ? 'publish_project_unified' : 'create_project_draft',
+      entity_type: 'Project',
+      entity_id: created.id,
+      changes: { published: isPublish, leaders_assigned: leaderIds.length },
+      created_at: new Date().toISOString(),
+    });
+
     saveDb();
     return { data: created, status: 201, statusText: 'Created', headers: {}, config };
+  }
+  if (url.match(/\/api\/projects\/\d+$/) && method === 'patch') {
+    const id = Number(url.split('/')[3]);
+    const target = db.projects.find((p) => p.id === id);
+    if (target) {
+      Object.assign(target, body);
+      if (body.publish === true) {
+        target.status = 'active';
+        // Publish all linked works
+        db.works
+          .filter((w) => w.project_id === target.id)
+          .forEach((w) => {
+            if (w.status === 'draft') {
+              w.status = 'published';
+              if (w.assigned_to_leader_id) {
+                db.notifications.unshift({
+                  id: db.notifications.length + 1,
+                  user_id: w.assigned_to_leader_id,
+                  title: `Work Assignment Published: ${target.title}`,
+                  message: `Work assignment '${w.title}' has been published.`,
+                  type: 'work_assigned',
+                  is_read: false,
+                  created_at: new Date().toISOString(),
+                });
+              }
+            }
+          });
+      }
+      saveDb();
+      return { data: target, status: 200, statusText: 'OK', headers: {}, config };
+    }
   }
 
   // 10. Work Assignments
