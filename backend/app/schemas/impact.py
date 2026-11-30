@@ -7,11 +7,14 @@ class ImpactQuery(BaseModel):
 
 class ImpactNodeResult(BaseModel):
     node: str
-    impact_level: str    # "direct" or "indirect"
+    impact_level: str    # "direct", "indirect", or "root"
     path: List[str]
-    responsible_employee: Optional[str]
-    responsible_leader: Optional[str]
-    is_confidential: bool
+    responsible_employee: Optional[str] = None
+    responsible_leader: Optional[str] = None
+    is_confidential: bool = False
+    status: Optional[str] = None
+    notify_owner: bool = True
+    redacted_context: Optional[str] = None
 
 class ImpactAnalysisResult(BaseModel):
     source_node: str

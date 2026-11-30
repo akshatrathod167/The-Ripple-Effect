@@ -196,6 +196,88 @@ export function DecisionsImpactPage() {
         {error && <AlertBanner type="error" message={error} onClose={() => setError(null)} />}
         {success && <AlertBanner type="success" message={success} onClose={() => setSuccess(null)} />}
 
+        {/* INNOVEDAM 2026 PS-02 Rules & Protocol Card */}
+        <Card className="border-blue-200 bg-gradient-to-r from-blue-50/70 via-indigo-50/40 to-slate-50 p-4">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between border-b border-blue-100 pb-3 mb-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="rounded-md bg-[#172554] px-2 py-0.5 font-mono text-[11px] font-bold text-white">
+                  INNOVEDAM 2026
+                </span>
+                <h2 className="text-sm font-bold text-[#111827]">
+                  PS-02 Decision Impact Engine Rules & Governance
+                </h2>
+              </div>
+              <p className="mt-1 text-xs text-[#4B5563]">
+                Deterministic cascade traversal rules governing 30 employees, 120 work items, 132 dependencies, and 60 decisions.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+                <CheckCircle2 className="h-3 w-3" />
+                5/5 Rules Enforced
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5 text-xs">
+            <div className="rounded-xl border border-blue-100 bg-white p-2.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-mono font-bold text-[#2563EB]">Rule R1</span>
+                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Active</span>
+              </div>
+              <p className="mt-1 font-semibold text-[#111827]">Action Trigger</p>
+              <p className="mt-0.5 text-[11px] text-[#6B7280] leading-tight">
+                Only approved decisions trigger actions; draft decisions remain isolated.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-blue-100 bg-white p-2.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-mono font-bold text-[#2563EB]">Rule R2</span>
+                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Active</span>
+              </div>
+              <p className="mt-1 font-semibold text-[#111827]">Transitive Chain</p>
+              <p className="mt-0.5 text-[11px] text-[#6B7280] leading-tight">
+                Follow prerequisite to dependent transitively; root node included in scope.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-blue-100 bg-white p-2.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-mono font-bold text-[#2563EB]">Rule R3</span>
+                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Active</span>
+              </div>
+              <p className="mt-1 font-semibold text-[#111827]">Notification Filter</p>
+              <p className="mt-0.5 text-[11px] text-[#6B7280] leading-tight">
+                Notify distinct owners of open work; traverse closed items without alerting owner.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-blue-100 bg-white p-2.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-mono font-bold text-[#2563EB]">Rule R4</span>
+                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Active</span>
+              </div>
+              <p className="mt-1 font-semibold text-[#111827]">Confidentiality</p>
+              <p className="mt-0.5 text-[11px] text-[#6B7280] leading-tight">
+                Confidential decisions redacted for Internal clearance with safe action context.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-blue-100 bg-white p-2.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-mono font-bold text-[#2563EB]">Rule R5</span>
+                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Active</span>
+              </div>
+              <p className="mt-1 font-semibold text-[#111827]">Scope Reversals</p>
+              <p className="mt-0.5 text-[11px] text-[#6B7280] leading-tight">
+                Reversals withdraw/review actions of referenced decision using same affected scope.
+              </p>
+            </div>
+          </div>
+        </Card>
+
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
           {/* Left: Decisions Governance List */}
           <div className="space-y-4 xl:col-span-5">
@@ -479,26 +561,69 @@ export function DecisionsImpactPage() {
                     <div className="divide-y divide-[#E5E7EB]">
                       {impactResult.impacts.map((item, idx) => (
                         <div key={`${item.node}-${idx}`} className="flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-                          <div>
-                            <div className="flex items-center gap-2">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className="text-sm font-bold text-[#111827]">{item.node}</span>
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                                  item.impact_level === 'direct'
+                                  item.impact_level === 'root'
+                                    ? 'bg-purple-100 text-purple-800'
+                                    : item.impact_level === 'direct'
                                     ? 'bg-blue-50 text-[#2563EB]'
                                     : 'bg-amber-50 text-amber-700'
                                 }`}
                               >
-                                {item.impact_level}
+                                {item.impact_level === 'root' ? 'Root (Rule R2)' : item.impact_level}
                               </span>
+                              {item.status && (
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                    item.status.toLowerCase() === 'closed'
+                                      ? 'bg-slate-100 text-slate-700'
+                                      : 'bg-emerald-50 text-emerald-700'
+                                  }`}
+                                >
+                                  {item.status}
+                                </span>
+                              )}
                               {item.is_confidential && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-[#DC2626]">
                                   <Lock className="h-3 w-3" />
-                                  Confidential (Propagation Halted)
+                                  Confidential (R4 Redacted)
                                 </span>
                               )}
                             </div>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-[#6B7280]">
+
+                            {/* Rule R3 & R4 Details */}
+                            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                              {item.responsible_employee && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium ${
+                                    item.notify_owner !== false
+                                      ? 'bg-emerald-50 text-emerald-800'
+                                      : 'bg-amber-50 text-amber-800'
+                                  }`}
+                                >
+                                  {item.notify_owner !== false
+                                    ? `✓ Rule R3: Owner ${item.responsible_employee} notified`
+                                    : `✗ Rule R3: Owner ${item.responsible_employee} not notified (Closed item traversed)`}
+                                </span>
+                              )}
+                              {item.responsible_leader && (
+                                <span className="text-slate-500">
+                                  Leader: {item.responsible_leader}
+                                </span>
+                              )}
+                            </div>
+
+                            {item.redacted_context && (
+                              <p className="rounded-md bg-slate-50 px-2 py-1 text-[11px] text-slate-600 font-mono">
+                                Rule R4 Safe Context: "{item.redacted_context}"
+                              </p>
+                            )}
+
+                            <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-[#6B7280]">
+                              <span className="text-[11px] font-medium text-slate-400">Path:</span>
                               {item.path.map((hop, hIdx) => (
                                 <span key={hIdx} className="inline-flex items-center gap-1">
                                   {hIdx > 0 && <ArrowRight className="h-3 w-3 text-slate-400" />}

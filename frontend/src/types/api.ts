@@ -287,6 +287,8 @@ export interface DecisionOut {
   status: DecisionStatus;
   project_id: number | null;
   reversal_reason: string | null;
+  reverses_id?: string | null;
+  root_work_id?: string | null;
   created_at: string;
   approved_at: string | null;
 }
@@ -299,11 +301,14 @@ export interface ImpactQuery {
 
 export interface ImpactNodeResult {
   node: string;
-  impact_level: 'direct' | 'indirect';
+  impact_level: 'direct' | 'indirect' | 'root';
   path: string[];
   responsible_employee: string | null;
   responsible_leader: string | null;
   is_confidential: boolean;
+  status?: string;
+  notify_owner?: boolean;
+  redacted_context?: string | null;
 }
 
 export interface ImpactAnalysisResult {

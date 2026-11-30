@@ -122,19 +122,39 @@ def analyze_impact(
         except Exception:
             pass
 
-    impacts: List[ImpactNodeResult] = []
-    visited: Set[str] = set()
+    # Rule R2: Follow prerequisite to dependent transitively; include root.
+    root_info = work_meta.get(source_node)
+    root_owner = root_info.get("owner_id") if root_info else None
+    root_emp = emp_meta.get(root_owner) if root_owner else None
+    root_mgr = root_emp.get("manager_id") if root_emp else None
+    root_status = root_info.get("status", "Open") if root_info else "Open"
+    root_conf = (root_info.get("visibility", "").lower() == "confidential") if root_info else False
+
+    impacts: List[ImpactNodeResult] = [
+        ImpactNodeResult(
+            node=source_node,
+            impact_level="root",
+            path=[source_node],
+            responsible_employee=root_owner,
+            responsible_leader=root_mgr,
+            is_confidential=root_conf,
+            status=root_status,
+            notify_owner=root_status.lower() != "closed",
+            redacted_context=f"Confidential operational action on {source_node}. Proceed with protocol review." if root_conf else None,
+        )
+    ]
+    visited: Set[str] = {source_node}
 
     # BFS — depth-limited
     if source_node not in G:
         return ImpactAnalysisResult(
             source_node=source_node,
-            total_impacted=0,
+            total_impacted=1,
             direct_count=0,
             indirect_count=0,
-            impacts=[],
+            impacts=impacts,
             cycles_detected=False,
-            message=f"Node '{source_node}' not found in dependency graph. Add dependencies first.",
+            message=f"Node '{source_node}' has no downstream dependents. Root included per Rule R2.",
         )
     queue = [(source_node, [source_node], 0)]
     while queue:
@@ -155,11 +175,19 @@ def analyze_impact(
             emp_code = w_info.get("owner_id") if w_info else None
             e_info = emp_meta.get(emp_code) if emp_code else None
             mgr_code = e_info.get("manager_id") if e_info else None
+            w_status = w_info.get("status", "Open") if w_info else "Open"
             if w_info and w_info.get("visibility", "").lower() == "confidential":
                 is_conf = True
 
             new_path = path + [neighbor]
             level = "direct" if depth == 0 else "indirect"
+
+            # Rule R3: Notify distinct owners of open affected work; traverse closed work but do not notify its owner for that item.
+            notify_owner = (w_status.lower() != "closed")
+
+            # Rule R4: Confidential decisions are redacted for Internal clearance; provide safe action context.
+            redacted_context = f"Confidential operational action on {neighbor}. Proceed with protocol review." if is_conf else None
+
             impacts.append(ImpactNodeResult(
                 node=neighbor,
                 impact_level=level,
@@ -167,6 +195,9 @@ def analyze_impact(
                 responsible_employee=emp_code,
                 responsible_leader=mgr_code,
                 is_confidential=is_conf,
+                status=w_status,
+                notify_owner=notify_owner,
+                redacted_context=redacted_context,
             ))
             if not is_conf:
                 queue.append((neighbor, new_path, depth + 1))

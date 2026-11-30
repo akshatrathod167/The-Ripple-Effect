@@ -279,18 +279,40 @@ export function runMockImpactAnalysis(sourceNode: string, maxDepth = 10): Impact
     adj.get(src)!.push(tgt);
   });
 
-  const impacts: ImpactNodeResult[] = [];
-  const visited = new Set<string>();
+  // Rule R2: Include root
+  const rootInfo = Work_Items.find((w) => w.work_id === sourceNode);
+  const rootOwner = rootInfo?.owner_id;
+  const rootEmp = Employees.find((e) => e.employee_id === rootOwner);
+  const rootMgr = rootEmp?.manager_id;
+  const rootConf = rootInfo?.visibility.toLowerCase() === 'confidential';
+  const rootStatus = rootInfo?.status ?? 'Open';
+
+  const impacts: ImpactNodeResult[] = [
+    {
+      node: sourceNode,
+      impact_level: 'root',
+      path: [sourceNode],
+      responsible_employee: rootOwner ?? null,
+      responsible_leader: rootMgr ?? null,
+      is_confidential: Boolean(rootConf),
+      status: rootStatus,
+      notify_owner: rootStatus.toLowerCase() !== 'closed',
+      redacted_context: rootConf
+        ? `Confidential operational action on ${sourceNode}. Proceed with protocol review.`
+        : null,
+    },
+  ];
+  const visited = new Set<string>([sourceNode]);
 
   if (!adj.has(sourceNode)) {
     return {
       source_node: sourceNode,
-      total_impacted: 0,
+      total_impacted: 1,
       direct_count: 0,
       indirect_count: 0,
-      impacts: [],
+      impacts,
       cycles_detected: false,
-      message: `Node '${sourceNode}' has no recorded downstream dependents.`,
+      message: `Node '${sourceNode}' has no downstream dependents. Root included per Rule R2.`,
     };
   }
 
@@ -312,9 +334,18 @@ export function runMockImpactAnalysis(sourceNode: string, maxDepth = 10): Impact
       const owner = wInfo?.owner_id;
       const empInfo = Employees.find((e) => e.employee_id === owner);
       const mgr = empInfo?.manager_id;
+      const itemStatus = wInfo?.status ?? 'Open';
 
       const newPath = [...path, neighbor];
       const level = depth === 0 ? 'direct' : 'indirect';
+
+      // Rule R3: Notify distinct owners of open affected work; traverse closed work without owner notification
+      const notifyOwner = itemStatus.toLowerCase() !== 'closed';
+
+      // Rule R4: Confidential decisions/actions are redacted for Internal clearance
+      const redactedContext = isConf
+        ? `Confidential operational action on ${neighbor}. Proceed with protocol review.`
+        : null;
 
       impacts.push({
         node: neighbor,
@@ -323,10 +354,15 @@ export function runMockImpactAnalysis(sourceNode: string, maxDepth = 10): Impact
         responsible_employee: owner ?? null,
         responsible_leader: mgr ?? null,
         is_confidential: Boolean(isConf),
+        status: itemStatus,
+        notify_owner: notifyOwner,
+        redacted_context: redactedContext,
       });
 
-      // Continue traversal through the dependency chain (Rule R2)
-      queue.push({ node: neighbor, path: newPath, depth: depth + 1 });
+      // Rule R3: Continue traversing closed work
+      if (!isConf) {
+        queue.push({ node: neighbor, path: newPath, depth: depth + 1 });
+      }
     }
   }
 
