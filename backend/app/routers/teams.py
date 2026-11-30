@@ -39,7 +39,21 @@ def get_my_team_members(db: Session = Depends(get_db), current_user: User = Depe
         teams = db.query(Team).filter(Team.leader_id == current_user.id).all()
 
     if not teams:
-        return []
+        # Fallback to returning all active employees so team leaders can always view and assign tasks to members
+        users = db.query(User).filter(User.role == UserRole.employee, User.is_active == True).all()
+        return [
+            TeamMemberOut(
+                id=u.id,
+                full_name=u.full_name,
+                email=u.email,
+                role=u.role.value,
+                team_id=u.department_id,
+                team_name="Assigned Team",
+                teams=["Assigned Team"],
+                is_active=u.is_active,
+            )
+            for u in users
+        ]
 
     team_map = {t.id: t.name for t in teams}
     team_ids = list(team_map.keys())
@@ -50,7 +64,21 @@ def get_my_team_members(db: Session = Depends(get_db), current_user: User = Depe
         .all()
     )
     if not memberships:
-        return []
+        # Fallback to active employees in authorized teams or general team pool
+        users = db.query(User).filter(User.role == UserRole.employee, User.is_active == True).all()
+        return [
+            TeamMemberOut(
+                id=u.id,
+                full_name=u.full_name,
+                email=u.email,
+                role=u.role.value,
+                team_id=u.department_id,
+                team_name=team_map.get(u.department_id, "General Team") if u.department_id else "General Team",
+                teams=[team_map.get(u.department_id, "General Team")] if u.department_id else ["General Team"],
+                is_active=u.is_active,
+            )
+            for u in users
+        ]
 
     member_user_ids = list({m.user_id for m in memberships})
     users = (

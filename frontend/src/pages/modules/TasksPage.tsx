@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertOctagon,
   Check,
@@ -61,12 +62,29 @@ export function TasksPage() {
 
   const form = useForm<TaskFormValues>();
 
+  const [searchParams, setSearchParams] = useSearchParams();
+
   const loadEmployees = async () => {
     if (!canLead) return;
     setEmployeesLoading(true);
     setEmployeesError(null);
     try {
-      const members = await teamsApi.getMyMembers();
+      let members = await teamsApi.getMyMembers();
+      if (!members || members.length === 0) {
+        const allUsers = await usersApi.list();
+        members = allUsers
+          .filter((u) => u.role === 'employee' && u.is_active)
+          .map((u) => ({
+            id: u.id,
+            full_name: u.full_name,
+            email: u.email,
+            role: u.role,
+            team_id: u.department_id,
+            team_name: 'Associate Team',
+            teams: ['Associate Team'],
+            is_active: u.is_active,
+          }));
+      }
       setEmployees(members);
     } catch (err) {
       setEmployeesError(getErrorMessage(err, 'Failed to load team employees'));
@@ -94,6 +112,26 @@ export function TasksPage() {
   useEffect(() => {
     loadData();
   }, [canLead]);
+
+  // Handle URL preselection from Leader Dashboard (e.g. /leader/tasks?assignee=5)
+  useEffect(() => {
+    const preselected = searchParams.get('assignee');
+    if (preselected && canLead && works.length > 0) {
+      const numId = Number(preselected);
+      setSelectedAssigneeIds([numId]);
+      const acceptedWorks = works.filter((w) => w.status === 'accepted' || w.status === 'in_progress');
+      const defaultWork = acceptedWorks[0] || works[0];
+      form.reset({
+        work_assignment_id: defaultWork ? String(defaultWork.id) : '',
+        parent_task_id: '',
+        title: '',
+        description: '',
+        deadline: '',
+      });
+      setCreateOpen(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, canLead, works]);
 
   const filteredEmployees = useMemo(() => {
     const q = empSearch.trim().toLowerCase();
@@ -721,44 +759,70 @@ export function TasksPage() {
       </Modal>
 
       {/* Add Assignee Modal */}
-      <Modal open={Boolean(assigneeModal)} onClose={() => setAssigneeModal(null)} title="Add Task Assignee">
+      <Modal open={Boolean(assigneeModal)} onClose={() => { setAssigneeModal(null); setNewAssigneeId(''); }} title="Assign Team Member to Task">
         <div className="space-y-4">
-          {employees.length > 0 ? (
-            <select
-              value={newAssigneeId}
-              onChange={(e) => setNewAssigneeId(e.target.value)}
-              className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3 text-sm"
-            >
-              <option value="">Select user...</option>
-              {employees.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.full_name} ({u.role})
-                </option>
-              ))}
-            </select>
-          ) : (
-            <input
-              type="number"
-              value={newAssigneeId}
-              onChange={(e) => setNewAssigneeId(e.target.value)}
-              placeholder="Enter numeric User ID"
-              className="h-10 w-full rounded-xl border border-[#E5E7EB] bg-[#F7F8FA] px-3.5 text-sm"
-            />
-          )}
-          <div className="flex justify-end gap-2">
+          <p className="text-xs text-[#6B7280]">
+            Click a team member below to assign them to Task <strong>#{assigneeModal?.id}</strong>. No ID typing needed.
+          </p>
+
+          <div className="max-h-64 overflow-y-auto space-y-1.5 rounded-xl border border-[#E5E7EB] p-2 bg-[#F7F8FA]">
+            {employees.length === 0 ? (
+              <p className="p-4 text-center text-xs text-[#6B7280]">Loading available employees...</p>
+            ) : (
+              employees.map((emp) => {
+                const isSelected = String(emp.id) === newAssigneeId;
+                return (
+                  <button
+                    key={emp.id}
+                    type="button"
+                    onClick={() => setNewAssigneeId(String(emp.id))}
+                    className={`w-full flex items-center justify-between rounded-xl p-3 text-left text-xs transition border cursor-pointer ${
+                      isSelected
+                        ? 'border-[#2563EB] bg-blue-50 text-[#172554] shadow-xs'
+                        : 'border-[#E5E7EB] bg-white hover:bg-slate-50 text-[#111827]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#172554] to-[#2563EB] text-xs font-bold text-white shadow-xs">
+                        {emp.full_name.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div>
+                        <p className="font-semibold text-[#111827]">{emp.full_name}</p>
+                        <p className="text-[11px] text-[#6B7280]">{emp.email} · {emp.team_name || 'Associate'}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-[#475569]">
+                        {emp.role === 'employee' ? 'Associate' : emp.role}
+                      </span>
+                      <div className={`h-4 w-4 rounded-full border flex items-center justify-center ${isSelected ? 'border-[#2563EB] bg-[#2563EB] text-white' : 'border-[#D1D5DB]'}`}>
+                        {isSelected && <Check className="h-3 w-3" />}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setAssigneeModal(null)}
-              className="rounded-xl border border-[#E5E7EB] px-4 py-2 text-sm font-medium"
+              onClick={() => {
+                setAssigneeModal(null);
+                setNewAssigneeId('');
+              }}
+              className="rounded-xl border border-[#E5E7EB] px-4 py-2 text-xs font-medium text-[#374151]"
             >
               Cancel
             </button>
             <button
               type="button"
+              disabled={!newAssigneeId}
               onClick={handleAddAssignee}
-              className="rounded-xl bg-[#172554] px-4 py-2 text-sm font-semibold text-white"
+              className="rounded-xl bg-[#172554] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1e3a8a] disabled:opacity-50"
             >
-              Add Assignee
+              Assign Selected Employee
             </button>
           </div>
         </div>

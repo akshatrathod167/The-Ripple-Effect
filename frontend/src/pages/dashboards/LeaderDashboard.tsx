@@ -11,12 +11,13 @@ import {
   HelpCircle,
   RefreshCw,
   TrendingUp,
+  Users,
   XCircle,
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { meetingsApi, reportsApi, tasksApi, workApi } from '../../api/services';
+import { meetingsApi, reportsApi, tasksApi, teamsApi, usersApi, workApi } from '../../api/services';
 import { getErrorMessage } from '../../api/client';
-import type { MeetingOut, TaskOut, TeamReport, WorkOut, WorkStatus } from '../../types/api';
+import type { MeetingOut, TaskOut, TeamMemberOut, TeamReport, WorkOut, WorkStatus } from '../../types/api';
 import { formatDate, formatDateTime, formatStatusLabel } from '../../utils/format';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { AlertBanner, Card, EmptyState, KpiCard, Skeleton } from '../../components/ui/Primitives';
@@ -28,6 +29,7 @@ export function LeaderDashboard() {
   const [works, setWorks] = useState<WorkOut[]>([]);
   const [tasks, setTasks] = useState<TaskOut[]>([]);
   const [meetings, setMeetings] = useState<MeetingOut[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMemberOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,16 +43,36 @@ export function LeaderDashboard() {
     if (!silent) setLoading(true);
     else setRefreshing(true);
     try {
-      const [rep, wrk, tsk, mtg] = await Promise.all([
+      const [rep, wrk, tsk, mtg, mem] = await Promise.all([
         reportsApi.myTeam(),
         workApi.list(),
         tasksApi.list(),
         meetingsApi.list(),
+        teamsApi.getMyMembers().catch(() => []),
       ]);
       setReport(rep);
       setWorks(wrk);
       setTasks(tsk);
       setMeetings(mtg);
+
+      if (mem && mem.length > 0) {
+        setTeamMembers(mem);
+      } else {
+        const allUsers = await usersApi.list().catch(() => []);
+        const employeeUsers = allUsers
+          .filter((u) => u.role === 'employee' && u.is_active)
+          .map((u) => ({
+            id: u.id,
+            full_name: u.full_name,
+            email: u.email,
+            role: u.role,
+            team_id: u.department_id,
+            team_name: 'Associate Team',
+            teams: ['Associate Team'],
+            is_active: u.is_active,
+          }));
+        setTeamMembers(employeeUsers);
+      }
       setError(null);
     } catch (err) {
       if (!silent) setError(getErrorMessage(err, 'Failed to load team leader workspace'));
@@ -311,6 +333,67 @@ export function LeaderDashboard() {
           </div>
 
           <div className="space-y-6 xl:col-span-4">
+            {/* Team Members & Roles Section */}
+            <Card>
+              <div className="flex items-center justify-between mb-3.5">
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-[#2563EB]" />
+                  <div>
+                    <h2 className="text-sm font-semibold text-[#111827]">Team Members & Roles</h2>
+                    <p className="text-[11px] text-[#6B7280]">
+                      {teamMembers.length} active assignable employees
+                    </p>
+                  </div>
+                </div>
+                <Link
+                  to="/leader/tasks"
+                  className="rounded-lg bg-[#172554] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1e3a8a] transition"
+                >
+                  + Assign Task
+                </Link>
+              </div>
+
+              {teamMembers.length === 0 ? (
+                <p className="py-4 text-center text-xs text-[#6B7280]">No team members found.</p>
+              ) : (
+                <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                  {teamMembers.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between rounded-xl border border-[#E5E7EB] p-2.5 hover:bg-[#F8FAFC] transition"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#172554] to-[#2563EB] text-xs font-bold text-white shadow-xs">
+                          {m.full_name.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-[#111827] truncate">
+                            {m.full_name}
+                          </p>
+                          <p className="text-[10px] text-[#6B7280] truncate">
+                            {m.email} · {m.team_name || 'Associate'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase text-[#2563EB]">
+                          {m.role === 'employee' ? 'Associate' : m.role}
+                        </span>
+                        <Link
+                          to={`/leader/tasks?assignee=${m.id}`}
+                          className="rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] font-semibold text-[#172554] hover:bg-slate-50 transition"
+                          title="Assign task to this member"
+                        >
+                          Assign
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+
             <Card>
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
