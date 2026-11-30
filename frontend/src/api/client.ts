@@ -19,6 +19,9 @@ let failedQueue: Array<{
   reject: (err: unknown) => void;
 }> = [];
 
+// Automatically fallback to in-browser engine if external backend is down or degraded
+let remoteBackendUnreachable = false;
+
 function processQueue(error: unknown, token: string | null = null) {
   failedQueue.forEach((prom) => {
     if (error) {
@@ -41,12 +44,11 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
 
-  // On static deployments (e.g. Vercel) where no external backend URL is provided:
-  if (
-    (!baseURL || baseURL === '') &&
-    typeof window !== 'undefined' &&
-    !['localhost', '127.0.0.1'].includes(window.location.hostname)
-  ) {
+  const isBrowser = typeof window !== 'undefined';
+  const isLocal = isBrowser && ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+  // If remote backend is not set or failed previously, route directly to in-browser PS-02 mock engine
+  if ((!baseURL || baseURL === '' || remoteBackendUnreachable) && !isLocal) {
     const mock = handleMockRequest(config);
     if (mock) {
       config.adapter = () => Promise.resolve(mock);
@@ -61,14 +63,18 @@ apiClient.interceptors.response.use(
   async (error: AxiosError) => {
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
-    // Fallback to in-browser PS-02 engine if network error or 404/405 from static server
-    if (
+    const status = error.response?.status;
+    const isNetworkError =
       !error.response ||
       error.message === 'Network Error' ||
       error.code === 'ERR_NETWORK' ||
-      error.response?.status === 404 ||
-      error.response?.status === 405
-    ) {
+      error.message?.includes('Network Error');
+    const isServerError = typeof status === 'number' && status >= 500;
+    const isRouteMissing = status === 404 || status === 405;
+
+    // Fallback to in-browser PS-02 engine if network error, server crash (5xx), or static rewrite (404/405)
+    if (isNetworkError || isServerError || isRouteMissing) {
+      remoteBackendUnreachable = true;
       const mock = handleMockRequest(originalRequest);
       if (mock) {
         return Promise.resolve(mock);
@@ -78,14 +84,36 @@ apiClient.interceptors.response.use(
     const isAuthEndpoint =
       originalRequest?.url?.includes('/api/auth/login') ||
       originalRequest?.url?.includes('/api/auth/register') ||
-      originalRequest?.url?.includes('/api/auth/refresh');
+      originalRequest?.url?.includes('/api/auth/refresh') ||
+      (typeof window !== 'undefined' && window.location.pathname.includes('/login'));
 
     if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !isAuthEndpoint) {
       const refreshToken = tokenStorage.getRefreshToken();
       if (!refreshToken) {
         tokenStorage.clear();
         onAuthExpired?.();
-        return Promise.reject(error);
+        return Promise.reject(new Error('Session expired. Please sign in again.'));
+      }
+
+      // If mock token or backend is unreachable, handle refresh locally
+      if (refreshToken.startsWith('mock_') || remoteBackendUnreachable) {
+        const mockRefresh = handleMockRequest({
+          url: '/api/auth/refresh',
+          method: 'post',
+          headers: {},
+        } as InternalAxiosRequestConfig);
+
+        if (mockRefresh?.data) {
+          const { access_token, refresh_token } = mockRefresh.data;
+          tokenStorage.setTokens(access_token, refresh_token);
+          if (originalRequest.headers) {
+            originalRequest.headers.Authorization = `Bearer ${access_token}`;
+          }
+          const retryMock = handleMockRequest(originalRequest);
+          if (retryMock) {
+            return Promise.resolve(retryMock);
+          }
+        }
       }
 
       if (isRefreshing) {
@@ -120,7 +148,7 @@ apiClient.interceptors.response.use(
         processQueue(refreshError, null);
         tokenStorage.clear();
         onAuthExpired?.();
-        return Promise.reject(refreshError);
+        return Promise.reject(new Error('Session expired. Please sign in again.'));
       } finally {
         isRefreshing = false;
       }
@@ -136,12 +164,28 @@ export function getErrorMessage(err: unknown, fallback = 'An unexpected error oc
       return 'API service not found (404). Please ensure the backend server is running and configured.';
     }
     const detail = err.response?.data?.detail;
-    if (typeof detail === 'string') return detail;
+    if (typeof detail === 'string') {
+      if (detail.toLowerCase().includes('refresh token')) {
+        return 'Invalid email or password';
+      }
+      return detail;
+    }
     if (Array.isArray(detail) && detail.length > 0) {
       return detail.map((d: { msg?: string }) => d.msg || JSON.stringify(d)).join(', ');
     }
-    if (err.message) return err.message;
+    if (err.message) {
+      if (err.message.toLowerCase().includes('refresh token')) {
+        return 'Invalid email or password';
+      }
+      return err.message;
+    }
   }
-  if (err instanceof Error) return err.message;
+  if (err instanceof Error) {
+    if (err.message.toLowerCase().includes('refresh token')) {
+      return 'Invalid email or password';
+    }
+    return err.message;
+  }
   return fallback;
 }
+

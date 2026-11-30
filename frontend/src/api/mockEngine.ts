@@ -348,8 +348,18 @@ export function handleMockRequest(config: InternalAxiosRequestConfig | undefined
   if (!config || !config.url) return null;
 
   const method = (config.method ?? 'get').toLowerCase();
-  const url = config.url.replace(/^https?:\/\/[^/]+/, '');
-  const body = typeof config.data === 'string' ? JSON.parse(config.data || '{}') : (config.data ?? {});
+  const rawUrl = config.url.replace(/^https?:\/\/[^/]+/, '');
+  const url = rawUrl.split('?')[0];
+  let body: Record<string, any> = {};
+  if (typeof config.data === 'string') {
+    try {
+      body = JSON.parse(config.data || '{}');
+    } catch {
+      body = {};
+    }
+  } else if (config.data && typeof config.data === 'object') {
+    body = config.data;
+  }
 
   // 1. Auth: Login
   if (url === '/api/auth/login' && method === 'post') {

@@ -46,6 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [clearSession, refreshUser]);
 
   const login = useCallback(async (credentials: LoginRequest, remember: boolean): Promise<UserOut> => {
+    tokenStorage.clear();
     const tokens = await authApi.login(credentials);
     tokenStorage.setTokens(tokens.access_token, tokens.refresh_token, remember);
     const me = await usersApi.getMe();

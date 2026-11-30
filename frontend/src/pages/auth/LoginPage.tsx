@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { getErrorMessage } from '../../api/client';
+import { tokenStorage } from '../../api/tokenStorage';
 import { getRoleHomePath } from '../../utils/format';
 import { AlertBanner } from '../../components/ui/Primitives';
 import { AuthSplitLayout } from './AuthSplitLayout';
@@ -19,6 +20,11 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Clear any stale session tokens whenever visiting the login screen
+    tokenStorage.clear();
+  }, []);
 
   const {
     register,
