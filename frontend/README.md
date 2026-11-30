@@ -1,21 +1,21 @@
-# RippleOps Frontend (INNOVEDAM 2026 PS-02)
+# RippleOps Frontend (INNOVEDAM 2026)
 
 Enterprise Work Management & Decision-Impact Platform built with **React, TypeScript, Vite, Tailwind CSS, React Router, Recharts, Lucide React, Axios, and React Hook Form**.
 
 ## Getting Started
 
-1. Start the FastAPI backend (`http://localhost:8000`):
+1. Start the FastAPI backend :
    ```bash
    cd backend
    ./scripts/run_dev.sh
    ```
-2. Install frontend dependencies and start Vite dev server (`http://localhost:5173`):
+2. Install frontend dependencies and start Vite dev server :
    ```bash
    cd frontend
    npm install
    npm run dev
    ```
-   Vite proxies `/api/*` requests to `http://localhost:8000` by default (configurable via `VITE_API_BASE_URL` in `.env`).
+   Vite proxies `/api/*` requests by default (configurable via `VITE_API_BASE_URL` in `.env`).
 
 ## Production Build
 
