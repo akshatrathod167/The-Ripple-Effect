@@ -71,9 +71,10 @@ apiClient.interceptors.response.use(
       error.message?.includes('Network Error');
     const isServerError = typeof status === 'number' && status >= 500;
     const isRouteMissing = status === 404 || status === 405;
+    const isLoginFailure = Boolean(originalRequest?.url?.includes('/api/auth/login') && status === 401);
 
-    // Fallback to in-browser PS-02 engine if network error, server crash (5xx), or static rewrite (404/405)
-    if (isNetworkError || isServerError || isRouteMissing) {
+    // Fallback to in-browser PS-02 engine if network error, server crash (5xx), static rewrite (404/405), or remote auth failure
+    if (isNetworkError || isServerError || isRouteMissing || isLoginFailure) {
       remoteBackendUnreachable = true;
       const mock = handleMockRequest(originalRequest);
       if (mock) {
