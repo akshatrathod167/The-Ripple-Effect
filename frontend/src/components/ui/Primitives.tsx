@@ -12,7 +12,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-2xl border border-[#E5E7EB] bg-white shadow-[0_1px_3px_rgba(17,24,39,0.04)] ${padding} ${className}`}
+      className={`rounded-3xl border border-[#E5E7EB] dark:border-[#262232] bg-white dark:bg-[#181524] text-[#111827] dark:text-white shadow-xl transition-all duration-150 ${padding} ${className}`}
     >
       {children}
     </div>
@@ -33,14 +33,14 @@ export function KpiCard({
   accentColor?: string;
 }) {
   return (
-    <Card className="transition-shadow hover:shadow-md">
+    <Card className="transition-all hover:border-[#9EF01A]/40 hover:shadow-2xl">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-medium tracking-wide text-[#6B7280] uppercase">{label}</p>
-          <p className="mt-2 text-2xl font-bold tracking-tight text-[#111827]">{value}</p>
-          {subtext && <p className="mt-1 text-xs text-[#6B7280]">{subtext}</p>}
+          <p className="text-xs font-semibold tracking-wider text-[#6B7280] dark:text-[#8E8A9C] uppercase">{label}</p>
+          <p className="mt-2 text-2xl font-black tracking-tight text-[#111827] dark:text-white font-mono">{value}</p>
+          {subtext && <p className="mt-1 text-xs text-[#6B7280] dark:text-[#A19DAE]">{subtext}</p>}
         </div>
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${accentColor}`}>
+        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${accentColor}`}>
           {icon}
         </div>
       </div>
@@ -49,7 +49,7 @@ export function KpiCard({
 }
 
 export function Skeleton({ className = 'h-4 w-full' }: { className?: string }) {
-  return <div className={`animate-pulse rounded-lg bg-slate-200/80 ${className}`} />;
+  return <div className={`animate-pulse rounded-xl bg-slate-200/80 dark:bg-[#262232] ${className}`} />;
 }
 
 export function EmptyState({

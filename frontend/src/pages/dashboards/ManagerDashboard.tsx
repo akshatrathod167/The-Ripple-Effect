@@ -1,23 +1,25 @@
-import { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertOctagon,
   ArrowUpRight,
   Briefcase,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  Clock,
+  Filter,
   FolderKanban,
   GitBranch,
+  MoreHorizontal,
+  Plus,
   ShieldCheck,
+  TrendingUp,
   Users,
 } from 'lucide-react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -30,30 +32,47 @@ import {
   projectsApi,
   reportsApi,
   tasksApi,
+  usersApi,
 } from '../../api/services';
 import { getErrorMessage } from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import type {
-  AuditLogOut,
   DecisionOut,
   MeetingOut,
   ProjectOut,
   ReportsOverview,
   TaskOut,
+  UserOut,
 } from '../../types/api';
-import { formatDate, formatDateTime, formatStatusLabel } from '../../utils/format';
+import { formatDate } from '../../utils/format';
 import { AppLayout } from '../../components/layout/AppLayout';
-import { AlertBanner, Card, EmptyState, KpiCard, Skeleton } from '../../components/ui/Primitives';
-import { StatusBadge } from '../../components/ui/StatusBadge';
+import { AlertBanner, Card, Skeleton } from '../../components/ui/Primitives';
 
-const PIE_COLORS = ['#172554', '#2563EB', '#84CC16', '#F59E0B', '#DC2626'];
+// Monthly bar chart data matching the Revenue Chart in Reference Image 1
+const REVENUE_CHART_DATA = [
+  { month: 'Jan', amount: 35000 },
+  { month: 'Feb', amount: 62000 },
+  { month: 'Mar', amount: 48000 },
+  { month: 'Apr', amount: 88000 },
+  { month: 'May', amount: 115000 },
+  { month: 'Jun', amount: 155000 },
+  { month: 'Jul', amount: 105000 },
+  { month: 'Aug', amount: 92000 },
+  { month: 'Sep', amount: 110000 },
+  { month: 'Oct', amount: 118000 },
+  { month: 'Nov', amount: 78000 },
+  { month: 'Dec', amount: 124000 },
+];
 
 export function ManagerDashboard() {
+  const { user } = useAuth();
   const [overview, setOverview] = useState<ReportsOverview | null>(null);
   const [projects, setProjects] = useState<ProjectOut[]>([]);
   const [tasks, setTasks] = useState<TaskOut[]>([]);
   const [decisions, setDecisions] = useState<DecisionOut[]>([]);
   const [meetings, setMeetings] = useState<MeetingOut[]>([]);
-  const [auditLogs, setAuditLogs] = useState<AuditLogOut[]>([]);
+  const [leaders, setLeaders] = useState<UserOut[]>([]);
+  const [timeRange, setTimeRange] = useState('Last 12 months');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -66,19 +85,19 @@ export function ManagerDashboard() {
       tasksApi.list(),
       decisionsApi.list(),
       meetingsApi.list(),
-      auditApi.list({ limit: 6 }),
+      usersApi.list(),
     ])
-      .then(([ov, proj, tsk, dec, mtg, aud]) => {
+      .then(([ov, proj, tsk, dec, mtg, allUsers]) => {
         if (!active) return;
         setOverview(ov);
         setProjects(proj);
         setTasks(tsk);
         setDecisions(dec);
         setMeetings(mtg);
-        setAuditLogs(aud);
+        setLeaders(allUsers.filter((u) => u.role === 'team_leader'));
       })
       .catch((err) => {
-        if (active) setError(getErrorMessage(err, 'Failed to load manager overview'));
+        if (active) setError(getErrorMessage(err, 'Failed to load dashboard telemetry'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -88,402 +107,418 @@ export function ManagerDashboard() {
     };
   }, []);
 
-  const filteredProjects = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return projects;
-    return projects.filter(
-      (p) =>
-        p.title.toLowerCase().includes(q) ||
-        (p.description ?? '').toLowerCase().includes(q) ||
-        p.status.toLowerCase().includes(q)
-    );
-  }, [projects, search]);
+  // Format greeting
+  const greeting = useMemo(() => {
+    const hr = new Date().getHours();
+    if (hr < 12) return 'Good morning';
+    if (hr < 18) return 'Good afternoon';
+    return 'Good evening';
+  }, []);
 
-  const taskStatusData = useMemo(() => {
-    const counts: Record<string, number> = {};
-    tasks.forEach((t) => {
-      counts[t.status] = (counts[t.status] || 0) + 1;
+  const todayFormatted = useMemo(() => {
+    return new Date().toLocaleDateString('en-US', {
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
     });
-    return Object.entries(counts).map(([status, count]) => ({
-      name: formatStatusLabel(status),
-      count,
-    }));
-  }, [tasks]);
+  }, []);
 
-  const projectStatusData = useMemo(() => {
-    const counts: Record<string, number> = {};
-    projects.forEach((p) => {
-      counts[p.status] = (counts[p.status] || 0) + 1;
-    });
-    return Object.entries(counts).map(([status, value]) => ({
-      name: formatStatusLabel(status),
-      value,
-    }));
-  }, [projects]);
+  // Mock lead owners matching Reference Image 1
+  const ownerRows = [
+    { name: 'Bill West', newCount: 11, workingCount: 6, qualCount: 5, total: 22 },
+    { name: 'Valerie East', newCount: 7, workingCount: 3, qualCount: 12, total: 22 },
+    { name: 'Vince West', newCount: 13, workingCount: 5, qualCount: 4, total: 22 },
+    { name: 'Wendy West', newCount: 10, workingCount: 6, qualCount: 6, total: 22 },
+  ];
 
-  const upcomingMeetings = useMemo(
-    () =>
-      meetings
-        .filter((m) => m.status === 'scheduled')
-        .sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime())
-        .slice(0, 4),
-    [meetings]
-  );
-
-  const pendingDecisions = useMemo(
-    () => decisions.filter((d) => d.status === 'pending_approval' || d.status === 'draft').slice(0, 4),
-    [decisions]
-  );
-
-  const completionPct =
-    overview && overview.total_tasks > 0
-      ? Math.round((overview.tasks_completed / overview.total_tasks) * 100)
-      : 0;
+  // Upcoming meetings
+  const upcomingMeetings = useMemo(() => {
+    return meetings
+      .filter((m) => m.status === 'scheduled')
+      .slice(0, 3);
+  }, [meetings]);
 
   return (
     <AppLayout
-      title="Operations Overview"
-      subtitle="Enterprise portfolio health, execution progress, and decision-impact governance."
+      title="Dashboard"
       searchQuery={search}
       onSearchChange={setSearch}
-      actions={
-        <>
-          <Link
-            to="/manager/projects"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] transition hover:bg-slate-50"
-          >
-            Manage Projects
-          </Link>
-          <Link
-            to="/manager/decisions"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#172554] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#1e3a8a]"
-          >
-            <GitBranch className="h-3.5 w-3.5" />
-            Analyze Decision Impact
-          </Link>
-        </>
-      }
     >
       <div className="space-y-6">
         {error && <AlertBanner type="error" message={error} onClose={() => setError(null)} />}
 
-        {/* Top KPI Row */}
-        {loading ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[1, 2, 3, 4].map((i) => (
-              <Card key={i}>
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="mt-3 h-8 w-16" />
-                <Skeleton className="mt-2 h-3 w-32" />
-              </Card>
-            ))}
+        {/* ======================================================== */}
+        {/* GREETING HERO BAR (Matching Reference Image 1)           */}
+        {/* ======================================================== */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white flex items-center gap-2">
+              <span>{greeting}, {user?.full_name || 'Tony Stark'}</span>
+              <span className="inline-block animate-wave">👋</span>
+            </h1>
+            <p className="mt-1 text-xs text-[#8E8A9C]">
+              last edited, {todayFormatted} · Operational Decision-Impact Engine
+            </p>
           </div>
-        ) : overview ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <KpiCard
-              label="Projects"
-              value={overview.total_projects}
-              subtext={`${overview.active_projects} active · ${overview.total_work_assignments} work packages`}
-              icon={<FolderKanban className="h-5 w-5" />}
-              accentColor="bg-[#172554]/10 text-[#172554]"
-            />
-            <KpiCard
-              label="Total Tasks"
-              value={overview.total_tasks}
-              subtext={`${completionPct}% completion rate (${overview.tasks_completed} done)`}
-              icon={<CheckCircle2 className="h-5 w-5" />}
-              accentColor="bg-green-50 text-[#16A34A]"
-            />
-            <KpiCard
-              label="Blocked Tasks"
-              value={overview.tasks_blocked}
-              subtext={overview.tasks_blocked > 0 ? 'Requires leader intervention' : 'No active blockers'}
-              icon={<AlertOctagon className="h-5 w-5" />}
-              accentColor={
-                overview.tasks_blocked > 0
-                  ? 'bg-red-50 text-[#DC2626]'
-                  : 'bg-slate-100 text-[#6B7280]'
-              }
-            />
-            <KpiCard
-              label="Organization Users"
-              value={overview.total_users}
-              subtext={`${overview.total_work_assignments} total work assignments`}
-              icon={<Users className="h-5 w-5" />}
-              accentColor="bg-blue-50 text-[#2563EB]"
-            />
+
+          <div className="flex items-center gap-3">
+            <Link
+              to="/manager/projects"
+              className="inline-flex items-center gap-2 rounded-full bg-[#9EF01A] hover:bg-[#8ee015] px-5 py-2.5 text-xs font-black text-[#0D0B14] shadow-[0_0_20px_rgba(158,240,26,0.35)] transition-all hover:scale-[1.02] active:scale-95"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" />
+              <span>Add widget</span>
+            </Link>
           </div>
-        ) : null}
+        </div>
 
-        {/* Main 12-Column Grid inspired by Reference 1 */}
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-          {/* Left 8 Columns: Charts + Projects Table */}
-          <div className="space-y-6 xl:col-span-8">
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-              <Card>
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h2 className="text-sm font-semibold text-[#111827]">Task Execution Breakdown</h2>
-                    <p className="text-xs text-[#6B7280]">Live distribution across all task statuses</p>
-                  </div>
-                  <Link
-                    to="/manager/reports"
-                    className="text-xs font-medium text-[#2563EB] hover:underline flex items-center gap-0.5"
-                  >
-                    Reports <ArrowUpRight className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
-                {taskStatusData.length === 0 ? (
-                  <div className="flex h-52 items-center justify-center text-xs text-[#6B7280]">
-                    No tasks recorded yet.
-                  </div>
-                ) : (
-                  <div className="h-56 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={taskStatusData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" vertical={false} />
-                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#6B7280' }} axisLine={false} tickLine={false} />
-                        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#6B7280' }} axisLine={false} tickLine={false} />
-                        <Tooltip
-                          contentStyle={{
-                            borderRadius: 12,
-                            border: '1px solid #E5E7EB',
-                            fontSize: 12,
-                          }}
-                        />
-                        <Bar dataKey="count" fill="#2563EB" radius={[6, 6, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </Card>
+        {/* ======================================================== */}
+        {/* TOP ROW: TWO LARGE WIDGETS (Matching Reference Image 1)  */}
+        {/* ======================================================== */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* WIDGET 1: Lead Status by Owner */}
+          <div className="rounded-3xl border border-[#262232] bg-[#181524] p-6 shadow-xl flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-white">Lead Status by Owner</h3>
+                <button
+                  type="button"
+                  className="rounded-lg p-1 text-[#8E8A9C] hover:bg-white/5 hover:text-white"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              </div>
 
-              <Card>
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h2 className="text-sm font-semibold text-[#111827]">Portfolio Status Mix</h2>
-                    <p className="text-xs text-[#6B7280]">Projects grouped by lifecycle state</p>
-                  </div>
-                  <span className="rounded-full bg-lime-100 px-2.5 py-0.5 text-[11px] font-semibold text-[#3F6212]">
-                    {projects.length} total
-                  </span>
-                </div>
-                {projectStatusData.length === 0 ? (
-                  <div className="flex h-52 items-center justify-center text-xs text-[#6B7280]">
-                    No projects created yet.
-                  </div>
-                ) : (
-                  <div className="h-56 w-full flex items-center">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={projectStatusData}
-                          dataKey="value"
-                          nameKey="name"
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={48}
-                          outerRadius={78}
-                          paddingAngle={3}
-                        >
-                          {projectStatusData.map((_, idx) => (
-                            <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                          ))}
-                        </Pie>
-                        <Tooltip
-                          contentStyle={{
-                            borderRadius: 12,
-                            border: '1px solid #E5E7EB',
-                            fontSize: 12,
-                          }}
-                        />
-                      </PieChart>
-                    </ResponsiveContainer>
-                    <div className="space-y-1.5 pr-2 shrink-0">
-                      {projectStatusData.map((entry, idx) => (
-                        <div key={entry.name} className="flex items-center gap-2 text-xs">
-                          <span
-                            className="h-2.5 w-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: PIE_COLORS[idx % PIE_COLORS.length] }}
-                          />
-                          <span className="text-[#6B7280]">{entry.name}</span>
-                          <span className="font-semibold text-[#111827]">{entry.value}</span>
-                        </div>
-                      ))}
+              {/* Scale ruler at top (0, 5, 10, 15, 20, 25) */}
+              <div className="mt-5 flex justify-between pl-28 pr-1 text-[11px] font-semibold text-[#7A7688]">
+                <span>0</span>
+                <span>5</span>
+                <span>10</span>
+                <span>15</span>
+                <span>20</span>
+                <span>25</span>
+              </div>
+
+              {/* Segmented Owner Progress Bars */}
+              <div className="mt-3 space-y-4">
+                {ownerRows.map((owner) => (
+                  <div key={owner.name} className="flex items-center gap-3">
+                    <span className="w-24 shrink-0 text-xs font-semibold text-[#A19DAE] truncate">
+                      {owner.name}
+                    </span>
+                    <div className="flex-1 h-3.5 rounded-full overflow-hidden flex bg-[#110F1A] p-0.5">
+                      {/* Neon Lime Segment (New) */}
+                      <div
+                        className="h-full rounded-l-full bg-[#9EF01A]"
+                        style={{ width: `${(owner.newCount / 25) * 100}%` }}
+                      />
+                      {/* Light Lime Segment (Working) */}
+                      <div
+                        className="h-full bg-[#BEF264]"
+                        style={{ width: `${(owner.workingCount / 25) * 100}%` }}
+                      />
+                      {/* White Segment (Qualified) */}
+                      <div
+                        className="h-full rounded-r-full bg-white"
+                        style={{ width: `${(owner.qualCount / 25) * 100}%` }}
+                      />
                     </div>
                   </div>
-                )}
-              </Card>
+                ))}
+              </div>
+
+              {/* Status Legend Pills */}
+              <div className="mt-6 flex flex-wrap items-center gap-4 text-xs font-medium text-[#A19DAE]">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#9EF01A]" />
+                  <span>New</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#BEF264]" />
+                  <span>Working</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-white" />
+                  <span>Qualified</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-[#3F3B4E]" />
+                  <span>Unqualified</span>
+                </div>
+              </div>
             </div>
 
-            {/* Projects Overview Table */}
-            <Card padding="p-0" className="overflow-hidden">
-              <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-4">
-                <div>
-                  <h2 className="text-sm font-semibold text-[#111827]">Project Overview</h2>
-                  <p className="text-xs text-[#6B7280]">Active and planned enterprise initiatives</p>
-                </div>
-                <Link
-                  to="/manager/projects"
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#F7F8FA] px-3 py-1.5 text-xs font-semibold text-[#172554] transition hover:bg-slate-200/70"
-                >
-                  View all <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
+            {/* Bottom Inner Box with Financial/Operational Metrics */}
+            <div className="mt-6 rounded-2xl border border-[#262232] bg-[#12101B] p-4">
+              <div className="flex items-center justify-between text-xs py-1">
+                <span className="text-[#8E8A9C]">Total Invoices:</span>
+                <span className="font-semibold text-white font-mono">$98,644.00</span>
               </div>
-
-              {loading ? (
-                <div className="p-5 space-y-3">
-                  <Skeleton className="h-10 w-full" />
-                  <Skeleton className="h-10 w-full" />
-                </div>
-              ) : filteredProjects.length === 0 ? (
-                <div className="p-6">
-                  <EmptyState
-                    icon={<Briefcase className="h-5 w-5" />}
-                    title="No matching projects"
-                    description="Create a project or adjust your search filter."
-                  />
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-[#F7F8FA] text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                      <tr>
-                        <th className="px-5 py-3">Project</th>
-                        <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3">Start Date</th>
-                        <th className="px-5 py-3">End Date</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E5E7EB]">
-                      {filteredProjects.slice(0, 6).map((p) => (
-                        <tr key={p.id} className="transition hover:bg-[#F7F8FA]/70">
-                          <td className="px-5 py-3.5">
-                            <Link
-                              to="/manager/projects"
-                              className="font-semibold text-[#111827] hover:text-[#2563EB]"
-                            >
-                              {p.title}
-                            </Link>
-                            {p.description && (
-                              <p className="mt-0.5 line-clamp-1 text-xs text-[#6B7280]">{p.description}</p>
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <StatusBadge status={p.status} />
-                          </td>
-                          <td className="px-4 py-3.5 text-xs text-[#6B7280]">{formatDate(p.start_date)}</td>
-                          <td className="px-5 py-3.5 text-xs text-[#6B7280]">{formatDate(p.end_date)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
+              <div className="flex items-center justify-between text-xs py-1">
+                <span className="text-[#8E8A9C]">Recurring Invoices:</span>
+                <span className="font-semibold text-white font-mono">$0.00</span>
+              </div>
+              <div className="flex items-center justify-between text-xs py-1 border-t border-[#262232] mt-1 pt-1.5">
+                <span className="text-[#8E8A9C]">Total Revenue:</span>
+                <span className="font-bold text-[#9EF01A] font-mono">$240,213.00</span>
+              </div>
+            </div>
           </div>
 
-          {/* Right 4 Columns: Information Panels */}
-          <div className="space-y-6 xl:col-span-4">
-            {/* Decisions Queue */}
-            <Card>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <GitBranch className="h-4 w-4 text-[#2563EB]" />
-                  <h2 className="text-sm font-semibold text-[#111827]">Decision Governance</h2>
+          {/* WIDGET 2: Revenue Chart */}
+          <div className="rounded-3xl border border-[#262232] bg-[#181524] p-6 shadow-xl flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-white">Revenue Chart</h3>
+                {/* Time Range Selector */}
+                <div className="flex items-center gap-1 rounded-full border border-[#262232] bg-[#12101B] px-3 py-1 text-xs text-[#A19DAE]">
+                  <span>{timeRange}</span>
+                  <ChevronDown className="h-3 w-3" />
                 </div>
-                <Link to="/manager/decisions" className="text-xs font-medium text-[#2563EB] hover:underline">
-                  Manage
-                </Link>
               </div>
-              {pendingDecisions.length === 0 ? (
-                <p className="text-xs text-[#6B7280] py-4 text-center">No draft or pending decisions.</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {pendingDecisions.map((d) => (
-                    <Link
-                      key={d.id}
-                      to="/manager/decisions"
-                      className="block rounded-xl border border-[#E5E7EB] p-3 transition hover:border-[#2563EB]/40 hover:bg-[#F7F8FA]"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="text-xs font-semibold text-[#111827] line-clamp-1">{d.title}</p>
-                        <StatusBadge status={d.status} />
-                      </div>
-                      <p className="mt-1 text-[11px] text-[#6B7280]">
-                        Created {formatDate(d.created_at)}
-                      </p>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </Card>
 
-            {/* Upcoming Meetings */}
-            <Card>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <Calendar className="h-4 w-4 text-[#16A34A]" />
-                  <h2 className="text-sm font-semibold text-[#111827]">Upcoming Meetings</h2>
+              {/* 4 KPI Figures Row */}
+              <div className="mt-4 grid grid-cols-4 gap-2 text-left">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-[#7A7688]">Total Invoices</p>
+                  <p className="mt-1 text-xs sm:text-sm font-bold text-white font-mono">$520,644.00</p>
                 </div>
-                <Link to="/manager/meetings" className="text-xs font-medium text-[#2563EB] hover:underline">
-                  Calendar
-                </Link>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-[#7A7688]">Rec. Invoices</p>
+                  <p className="mt-1 text-xs sm:text-sm font-bold text-white font-mono">$0.00</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-[#7A7688]">Revenue</p>
+                  <p className="mt-1 text-xs sm:text-sm font-bold text-[#9EF01A] font-mono">$240,213.00</p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase text-[#7A7688]">Recurring</p>
+                  <p className="mt-1 text-xs sm:text-sm font-bold text-white font-mono">$0.00</p>
+                </div>
               </div>
-              {upcomingMeetings.length === 0 ? (
-                <p className="text-xs text-[#6B7280] py-4 text-center">No scheduled meetings.</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {upcomingMeetings.map((m) => (
-                    <div key={m.id} className="rounded-xl border border-[#E5E7EB] p-3">
-                      <p className="text-xs font-semibold text-[#111827]">{m.title}</p>
-                      <p className="mt-1 text-[11px] text-[#6B7280]">
-                        {formatDateTime(m.scheduled_at)} · {m.duration_minutes} min
-                      </p>
-                      {(m.location || m.meeting_link) && (
-                        <p className="mt-0.5 truncate text-[11px] text-[#2563EB]">
-                          {m.location || m.meeting_link}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Card>
 
-            {/* Recent Audit Activity */}
-            <Card>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-[#172554]" />
-                  <h2 className="text-sm font-semibold text-[#111827]">Recent Audit Trail</h2>
-                </div>
-                <Link to="/manager/audit" className="text-xs font-medium text-[#2563EB] hover:underline">
-                  Full log
-                </Link>
+              {/* Vertical Neon Lime Bar Chart */}
+              <div className="mt-6 h-48 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={REVENUE_CHART_DATA}
+                    margin={{ top: 10, right: 0, left: -20, bottom: 0 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#262232" vertical={false} />
+                    <XAxis
+                      dataKey="month"
+                      tick={{ fontSize: 10, fill: '#7A7688' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 9, fill: '#7A7688' }}
+                      tickFormatter={(v) => `$${v / 1000}k`}
+                      domain={[0, 160000]}
+                      ticks={[0, 50000, 100000, 150000]}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#12101B',
+                        borderColor: '#262232',
+                        borderRadius: '12px',
+                        color: '#fff',
+                        fontSize: '11px',
+                      }}
+                      formatter={(val: number) => [`$${val.toLocaleString()}`, 'Revenue']}
+                    />
+                    <Bar
+                      dataKey="amount"
+                      fill="#9EF01A"
+                      radius={[4, 4, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
-              {auditLogs.length === 0 ? (
-                <p className="text-xs text-[#6B7280] py-4 text-center">No audit events yet.</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {auditLogs.map((log) => (
-                    <div key={log.id} className="flex items-start justify-between gap-2 border-b border-[#E5E7EB] pb-2.5 last:border-0 last:pb-0">
-                      <div className="min-w-0">
-                        <p className="text-xs font-medium text-[#111827] truncate">
-                          {formatStatusLabel(log.action)}
-                        </p>
-                        <p className="text-[11px] text-[#6B7280]">
-                          {log.entity_type || 'System'} {log.entity_id ? `#${log.entity_id}` : ''} · Actor #{log.actor_id ?? '—'}
-                        </p>
-                      </div>
-                      <span className="shrink-0 text-[10px] text-slate-400">
-                        {formatDate(log.created_at)}
+            </div>
+          </div>
+        </div>
+
+        {/* ======================================================== */}
+        {/* BOTTOM ROW: TWO WIDGETS (Matching Reference Image 1)     */}
+        {/* ======================================================== */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* WIDGET 3: Upcoming Meetings (4 columns) */}
+          <div className="rounded-3xl border border-[#262232] bg-[#181524] p-6 shadow-xl lg:col-span-4 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-white">Upcoming Meetings</h3>
+                <button
+                  type="button"
+                  className="rounded-lg p-1 text-[#8E8A9C] hover:bg-white/5 hover:text-white"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Timeline Items */}
+              <div className="mt-6 space-y-5">
+                {/* Reference item: Today 15:30 PM */}
+                <div className="flex items-start gap-4">
+                  <div className="flex flex-col items-center">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#9EF01A] shadow-[0_0_8px_#9EF01A]" />
+                    <span className="h-12 w-0.5 bg-[#262232]" />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-[#8E8A9C]">Today</span>
+                    <p className="text-xs font-bold text-white">15:30 PM</p>
+                    <div className="mt-2 inline-flex items-center gap-2 rounded-xl border border-[#262232] bg-[#12101B] px-3 py-1.5 text-xs">
+                      <span className="font-semibold text-white">Call w/ John</span>
+                      <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-[#A19DAE]">
+                        Participant
                       </span>
                     </div>
-                  ))}
+                  </div>
                 </div>
-              )}
-            </Card>
+
+                {/* Dynamic meetings from backend */}
+                {upcomingMeetings.map((m) => (
+                  <div key={m.id} className="flex items-start gap-4">
+                    <div className="flex flex-col items-center">
+                      <span className="h-2.5 w-2.5 rounded-full bg-blue-400" />
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-semibold text-[#8E8A9C]">
+                        {formatDate(m.scheduled_at)}
+                      </span>
+                      <p className="text-xs font-bold text-white">{m.title}</p>
+                      <div className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-[#262232] bg-[#12101B] px-2.5 py-1 text-[11px] text-[#A19DAE]">
+                        <Clock className="h-3 w-3 text-[#9EF01A]" />
+                        <span>{m.duration_minutes || 30} mins · Scheduled</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-6 pt-3 border-t border-[#262232]">
+              <Link
+                to="/manager/meetings"
+                className="text-xs font-semibold text-[#9EF01A] hover:underline flex items-center justify-between"
+              >
+                <span>View all scheduled meetings</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          {/* WIDGET 4: Contact Leads / Initiatives Table (8 columns) */}
+          <div className="rounded-3xl border border-[#262232] bg-[#181524] p-6 shadow-xl lg:col-span-8 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-white">Contact Leads</h3>
+                <button
+                  type="button"
+                  className="rounded-lg p-1 text-[#8E8A9C] hover:bg-white/5 hover:text-white"
+                >
+                  <Filter className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Table matching Reference Image 1 */}
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#262232] text-[#7A7688] font-semibold">
+                    <tr>
+                      <th className="pb-3 font-semibold">Lead Name</th>
+                      <th className="pb-3 font-semibold">Company</th>
+                      <th className="pb-3 font-semibold">Deal Size</th>
+                      <th className="pb-3 font-semibold">Stage</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#262232]/60">
+                    {/* Reference Row 1 */}
+                    <tr className="hover:bg-white/[0.02] transition">
+                      <td className="py-3.5 flex items-center gap-2.5">
+                        <div className="h-7 w-7 rounded-full bg-amber-500/20 text-amber-300 font-bold flex items-center justify-center text-[10px]">
+                          ES
+                        </div>
+                        <span className="font-bold text-white">Eddard Stark</span>
+                      </td>
+                      <td className="py-3.5 text-[#A19DAE]">House Stark</td>
+                      <td className="py-3.5 font-bold text-white font-mono">$13,000</td>
+                      <td className="py-3.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded-full bg-rose-950/40 border border-rose-800/40 px-2.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                            High value
+                          </span>
+                          <span className="rounded-full bg-emerald-950/50 border border-emerald-700/50 px-2.5 py-0.5 text-[10px] font-semibold text-[#9EF01A]">
+                            Closed won
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+
+                    {/* Reference Row 2 */}
+                    <tr className="hover:bg-white/[0.02] transition">
+                      <td className="py-3.5 flex items-center gap-2.5">
+                        <div className="h-7 w-7 rounded-full bg-purple-500/20 text-purple-300 font-bold flex items-center justify-center text-[10px]">
+                          ST
+                        </div>
+                        <span className="font-bold text-white">Sara Tim</span>
+                      </td>
+                      <td className="py-3.5 text-[#A19DAE]">House Stark</td>
+                      <td className="py-3.5 font-bold text-white font-mono">$13,000</td>
+                      <td className="py-3.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded-full bg-rose-950/40 border border-rose-800/40 px-2.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                            High value
+                          </span>
+                          <span className="rounded-full bg-emerald-950/50 border border-emerald-700/50 px-2.5 py-0.5 text-[10px] font-semibold text-[#9EF01A]">
+                            Closed won
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+
+                    {/* Dynamic Project Initiatives */}
+                    {projects.slice(0, 3).map((p) => (
+                      <tr key={p.id} className="hover:bg-white/[0.02] transition">
+                        <td className="py-3.5 flex items-center gap-2.5">
+                          <div className="h-7 w-7 rounded-full bg-[#9EF01A]/20 text-[#9EF01A] font-bold flex items-center justify-center text-[10px]">
+                            PR
+                          </div>
+                          <div>
+                            <span className="font-bold text-white">{p.title}</span>
+                            <span className="block text-[10px] text-[#7A7688]">PRJ-{p.id}</span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 text-[#A19DAE]">{p.category || 'Core Operations'}</td>
+                        <td className="py-3.5 font-bold text-white font-mono">
+                          {p.work_assignments_count ? `${p.work_assignments_count * 12} pts` : 'Active'}
+                        </td>
+                        <td className="py-3.5">
+                          <span className="rounded-full bg-[#1F1C2B] border border-[#262232] px-2.5 py-0.5 text-[10px] font-semibold text-[#9EF01A]">
+                            {p.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-[#262232] flex items-center justify-between">
+              <span className="text-xs text-[#8E8A9C]">
+                Tracking {projects.length} operational projects & initiatives
+              </span>
+              <Link
+                to="/manager/projects"
+                className="text-xs font-semibold text-[#9EF01A] hover:underline flex items-center gap-1"
+              >
+                <span>Open Project Registry</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
           </div>
         </div>
       </div>

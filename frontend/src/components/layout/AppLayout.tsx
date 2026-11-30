@@ -4,7 +4,6 @@ import {
   Activity,
   BarChart3,
   Briefcase,
-  Building2,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -15,6 +14,7 @@ import {
   LogOut,
   Menu,
   Search,
+  Settings,
   ShieldCheck,
   UserCheck,
   Users,
@@ -111,16 +111,17 @@ export function AppLayout({
   };
 
   const sidebarContent = (isMobile = false) => (
-    <div className="flex h-full flex-col bg-white dark:bg-[#131B2E] border-r border-[#E5E7EB] dark:border-[#1E293B]">
-      <div className="flex h-16 items-center justify-between px-4 border-b border-[#E5E7EB] dark:border-[#1E293B]">
+    <div className="flex h-full flex-col bg-[#14121E] border-r border-[#262232] text-white">
+      {/* Top Brand Logo */}
+      <div className="flex h-16 items-center justify-between px-4 border-b border-[#262232]">
         <Link to={user ? NAV_BY_ROLE[user.role][0].to : '/'} onClick={() => setMobileOpen(false)}>
-          <RippleLogo collapsed={!isMobile && collapsed} />
+          <RippleLogo collapsed={!isMobile && collapsed} dark={true} />
         </Link>
         {isMobile ? (
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="rounded-lg p-1.5 text-[#6B7280] dark:text-[#E2E8F0] hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-lg p-1.5 text-[#A19DAE] hover:bg-white/5 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -128,7 +129,7 @@ export function AppLayout({
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
-            className="hidden lg:flex h-7 w-7 items-center justify-center rounded-lg border border-[#E5E7EB] dark:border-[#1E293B] text-[#6B7280] dark:text-[#E2E8F0] transition hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-[#111827] dark:hover:text-white"
+            className="hidden lg:flex h-7 w-7 items-center justify-center rounded-lg border border-[#262232] text-[#A19DAE] transition hover:bg-white/5 hover:text-white"
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
@@ -136,17 +137,18 @@ export function AppLayout({
         )}
       </div>
 
+      {/* Navigation List */}
       <div className="flex-1 overflow-y-auto px-3 py-4">
         {(!collapsed || isMobile) && user && (
           <div className="mb-3 px-2.5">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#172554]/5 dark:bg-blue-900/40 px-2.5 py-1 text-[11px] font-semibold text-[#172554] dark:text-blue-200 border border-transparent dark:border-blue-700/30">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#84CC16]" />
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/5 border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-[#9EF01A]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#9EF01A] shadow-[0_0_8px_#9EF01A]" />
               {formatRole(user.role)} Workspace
             </span>
           </div>
         )}
 
-        <nav className="space-y-1">
+        <nav className="space-y-1.5">
           {navItems.map((item) => (
             <NavLink
               key={item.to}
@@ -155,10 +157,10 @@ export function AppLayout({
               onClick={() => setMobileOpen(false)}
               title={collapsed && !isMobile ? item.label : undefined}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
+                `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
                   isActive
-                    ? 'bg-[#172554] dark:bg-blue-600 text-white shadow-sm'
-                    : 'text-[#6B7280] dark:text-[#E2E8F0] hover:bg-slate-100/80 dark:hover:bg-slate-800/80 hover:text-[#111827] dark:hover:text-white'
+                    ? 'bg-[#9EF01A] text-[#0A090F] font-bold shadow-[0_0_15px_rgba(158,240,26,0.35)]'
+                    : 'text-[#A19DAE] hover:bg-white/5 hover:text-white'
                 } ${collapsed && !isMobile ? 'justify-center px-2' : ''}`
               }
             >
@@ -169,22 +171,23 @@ export function AppLayout({
         </nav>
       </div>
 
-      <div className="border-t border-[#E5E7EB] dark:border-[#1E293B] p-3 space-y-2">
+      {/* Bottom Profile & Logout */}
+      <div className="border-t border-[#262232] p-3 space-y-1.5">
         {user && (
           <Link
             to="/profile"
             onClick={() => setMobileOpen(false)}
-            className={`flex items-center gap-2.5 rounded-xl p-2 transition hover:bg-slate-100 dark:hover:bg-slate-800 ${
-              location.pathname === '/profile' ? 'bg-slate-100 dark:bg-slate-800' : ''
+            className={`flex items-center gap-2.5 rounded-xl p-2 transition hover:bg-white/5 ${
+              location.pathname === '/profile' ? 'bg-white/10' : ''
             } ${collapsed && !isMobile ? 'justify-center' : ''}`}
           >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#2563EB]/10 dark:bg-blue-500/20 text-xs font-bold text-[#2563EB] dark:text-blue-300">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#9EF01A] text-xs font-black text-black ring-2 ring-[#9EF01A]/50">
               {getInitials(user.full_name)}
             </div>
             {(!collapsed || isMobile) && (
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[#111827] dark:text-white">{user.full_name}</p>
-                <p className="truncate text-[11px] text-[#6B7280] dark:text-[#CBD5E1]">{user.email}</p>
+                <p className="truncate text-xs font-bold text-white">{user.full_name}</p>
+                <p className="truncate text-[11px] text-[#A19DAE]">{user.email}</p>
               </div>
             )}
           </Link>
@@ -193,7 +196,7 @@ export function AppLayout({
           type="button"
           onClick={handleLogout}
           title="Sign out"
-          className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#6B7280] dark:text-[#CBD5E1] transition hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-[#DC2626] dark:hover:text-red-400 ${
+          className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#A19DAE] transition hover:bg-rose-500/10 hover:text-rose-400 ${
             collapsed && !isMobile ? 'justify-center px-2' : ''
           }`}
         >
@@ -205,7 +208,7 @@ export function AppLayout({
   );
 
   return (
-    <div className="flex min-h-screen bg-[#F7F8FA] dark:bg-[#0B0F19] text-[#111827] dark:text-white">
+    <div className="flex min-h-screen bg-[#0D0B14] text-white">
       {/* Desktop Sidebar */}
       <aside
         className={`hidden lg:block shrink-0 transition-all duration-200 ${
@@ -218,77 +221,77 @@ export function AppLayout({
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-slate-900/40" onClick={() => setMobileOpen(false)} />
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
           <div className="relative z-10 w-64 max-w-[80vw] h-full">{sidebarContent(true)}</div>
         </div>
       )}
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-[#E5E7EB] dark:border-[#1E293B] bg-white dark:bg-[#131B2E] px-4 sm:px-6">
+        {/* Top Header (Matching Image 1 Reference) */}
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-[#262232] bg-[#14121E]/90 backdrop-blur-md px-4 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] dark:border-[#1E293B] text-[#6B7280] dark:text-slate-200 lg:hidden hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#262232] text-[#A19DAE] lg:hidden hover:bg-white/5"
               aria-label="Open menu"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="min-w-0">
               {breadcrumbs && breadcrumbs.length > 0 && (
-                <nav className="flex items-center gap-1.5 text-[11px] text-[#6B7280] dark:text-slate-300">
+                <nav className="flex items-center gap-1.5 text-[11px] text-[#A19DAE]">
                   {breadcrumbs.map((b, i) => (
                     <React.Fragment key={i}>
                       {i > 0 && <span>/</span>}
                       {b.to ? (
-                        <Link to={b.to} className="hover:text-[#172554] dark:hover:text-white">
+                        <Link to={b.to} className="hover:text-[#9EF01A]">
                           {b.label}
                         </Link>
                       ) : (
-                        <span className="font-medium text-[#111827] dark:text-white">{b.label}</span>
+                        <span className="font-medium text-white">{b.label}</span>
                       )}
                     </React.Fragment>
                   ))}
                 </nav>
               )}
-              <h1 className="truncate text-base sm:text-lg font-bold tracking-tight text-[#111827] dark:text-white">
+              <h1 className="truncate text-base sm:text-lg font-bold tracking-tight text-white">
                 {title}
               </h1>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5 sm:gap-3">
+            {/* Pill Search Input (Matching Image 1) */}
             <div className="relative hidden md:block w-56 lg:w-72">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280] dark:text-slate-400" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7A7688]" />
               <input
                 type="text"
                 value={onSearchChange ? (searchQuery ?? '') : localSearch}
                 onChange={(e) => handleSearchInput(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
-                placeholder={onSearchChange ? 'Filter current view...' : 'Jump to section (Press Enter)...'}
-                className="h-9 w-full rounded-xl border border-[#E5E7EB] dark:border-[#1E293B] bg-[#F7F8FA] dark:bg-[#0B1120] pl-9 pr-3 text-xs text-[#111827] dark:text-white placeholder-[#6B7280] dark:placeholder-slate-400 transition focus:border-[#2563EB] focus:bg-white dark:focus:bg-[#0B1120] focus:outline-none"
+                placeholder={onSearchChange ? 'Search lead, contact, and more...' : 'Search initiatives, tasks, teams...'}
+                className="h-9 w-full rounded-full border border-[#262232] bg-[#1B1826] pl-9 pr-4 text-xs text-white placeholder-[#7A7688] transition focus:border-[#9EF01A] focus:outline-none"
               />
             </div>
 
-            <ThemeToggle />
-
             <NotificationBell />
+
+            <ThemeToggle />
 
             {user && (
               <Link
                 to="/profile"
-                className="hidden sm:flex items-center gap-2 rounded-xl border border-[#E5E7EB] dark:border-[#1E293B] bg-white dark:bg-[#131B2E] px-2.5 py-1.5 transition hover:bg-slate-50 dark:hover:bg-slate-800"
+                className="flex items-center gap-2 rounded-full border border-[#262232] bg-[#1B1826] px-2.5 py-1 transition hover:border-[#9EF01A]/50"
               >
-                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#172554] text-[10px] font-bold text-white">
+                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#9EF01A] text-[10px] font-black text-black ring-2 ring-[#9EF01A]/40">
                   {getInitials(user.full_name)}
                 </div>
-                <div className="text-left leading-tight">
-                  <p className="text-xs font-semibold text-[#111827] dark:text-white max-w-[110px] truncate">
+                <div className="hidden sm:block text-left leading-tight pr-1">
+                  <p className="text-xs font-bold text-white max-w-[100px] truncate">
                     {user.full_name}
                   </p>
-                  <p className="text-[10px] text-[#6B7280] dark:text-slate-300">{formatRole(user.role)}</p>
                 </div>
               </Link>
             )}
@@ -298,7 +301,7 @@ export function AppLayout({
         {/* Subheader bar for subtitle + page actions */}
         {(subtitle || actions) && (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between px-4 sm:px-6 pt-5">
-            {subtitle ? <p className="text-sm text-[#6B7280] dark:text-[#E2E8F0] font-normal">{subtitle}</p> : <div />}
+            {subtitle ? <p className="text-sm text-[#A19DAE] font-normal">{subtitle}</p> : <div />}
             {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
           </div>
         )}
